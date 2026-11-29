@@ -144,10 +144,6 @@ engine edition:   3 (Enterprise)
 collation:        SQL_Latin1_General_CP1_CI_AS
 LCID:             1033 (1252, SQL_Latin1_General_CP1_CI_AS)
 auth (config):    Windows (trusted)
-integrated-only:  yes
-clustered:        no
-hadr enabled:     no
-full-text:        no
 test database:    sstr_testdb
 ```
 
@@ -179,6 +175,65 @@ backup:   C:\Program Files\Microsoft SQL Server\MSSQL16.MSSQLSERVER\MSSQL\Backup
 A property that is not configured on the instance prints `(not configured)`.
 
 `server paths` only supports `--report-type console`.
+
+### `sstr server list`
+
+Lists databases on the server, with state, recovery model, and size.
+Names matching `sstr_*` are marked with `(sstr)`, so you can see what
+`sstr clean` would target. Read-only.
+
+```bash
+sstr server list
+sstr server list --pattern sstr
+sstr server list --env ci
+```
+
+Sample output:
+
+```text
+name                  state     recovery    size_mb
+--------------------  --------  ----------  ----------
+Book_db               ONLINE    SIMPLE          12.50
+master                ONLINE    SIMPLE           4.50
+sstr_testdb (sstr)    ONLINE    SIMPLE           8.00
+tempdb                ONLINE    SIMPLE          16.00
+```
+
+`--pattern <text>` filters by name substring (`LIKE '%text%'`).
+
+`server list` only supports `--report-type console`.
+
+### `sstr server features`
+
+Prints capability flags that affect how tests run and what they can assert:
+clustered, HADR, full-text, PolyBase, in-memory OLTP, tempdb metadata
+memory-optimization, CLR, and FILESTREAM status for the test database and
+`master`. Read-only.
+
+```bash
+sstr server features
+sstr server features --env ci
+```
+
+Sample output:
+
+```text
+clustered:            no
+hadr enabled:         no
+full-text:            no
+polybase:             no
+in-memory OLTP:       yes
+tempdb metadata MO:   no
+CLR enabled:          no
+integrated-only:      yes
+FILESTREAM (test):    no
+FILESTREAM (master):  no
+```
+
+A flag that the server does not report (for example, `IsXTPSupported` on
+SQL Server 2014) prints `(unknown)`.
+
+`server features` only supports `--report-type console`.
 
 ### `sstr clean`
 

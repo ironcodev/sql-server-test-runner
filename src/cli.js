@@ -66,13 +66,24 @@ Commands:
                                 --keep-backups, and --yes.
   options                       Print a sample per-test options JSON file
                                 (for redirect: sstr options > tests/x.json).
-  server info                   Print server name, version, edition, collation,
-                                and other properties. Read-only.
+
+  server info                   Print server identity, version, edition, collation,
+                                and client-side connection info. Read-only.
   server paths                  Print the server's default data, log, and
                                 backup paths. Read-only.
-  help [topic]                  Print help. With no topic, print the general
-                                help. Use "sstr help options" for the
-                                per-test options reference.
+  server list                   List databases on the server. Names matching
+                                sstr_* are marked. Read-only. Use --pattern
+                                to filter by name substring.
+  server features               Print capability flags: clustered, HADR,
+                                full-text, PolyBase, in-memory OLTP, tempdb
+                                metadata, CLR, FILESTREAM. Read-only.
+
+  sessions list                 List active sessions. --db <name> filters to
+                                one database.
+  sessions drop <db>            Kill active sessions on <db> so it can be
+                                dropped. Requires --yes in non-TTY. Refuses
+                                system databases; requires --force for
+                                non-sstr_* names.
 
 General options:
   -v, --version                 Print the program version and exit.
@@ -147,6 +158,9 @@ Examples:
   sstr server info
   sstr server paths
   sstr server info --env ci --detailed-report
+  sstr server list
+  sstr server list --pattern sstr
+  sstr server features  
   sstr help options
 
 Exit codes:
@@ -703,10 +717,6 @@ export async function cmdServerInfo(opts) {
       "  isnull(cast(serverproperty('Edition')               as nvarchar(4000)), ''),", // 6
       "  isnull(cast(serverproperty('EngineEdition')         as nvarchar(4000)), ''),", // 7
       "  isnull(cast(serverproperty('Collation')             as nvarchar(4000)), ''),", // 8
-      "  isnull(cast(serverproperty('IsIntegratedSecurityOnly') as nvarchar(4000)), ''),", // 9
-      "  isnull(cast(serverproperty('IsClustered')           as nvarchar(4000)), ''),", // 10
-      "  isnull(cast(serverproperty('IsHadrEnabled')         as nvarchar(4000)), ''),", // 11
-      "  isnull(cast(serverproperty('IsFullTextInstalled')   as nvarchar(4000)), ''),", // 12
       "  isnull(cast(serverproperty('LCID')                  as nvarchar(4000)), ''),", // 13
       "  isnull(cast(serverproperty('SqlCharSetName')        as nvarchar(4000)), ''),", // 14
       "  isnull(cast(serverproperty('SqlSortOrderName')      as nvarchar(4000)), '');", // 15
@@ -731,10 +741,6 @@ export async function cmdServerInfo(opts) {
     edition,
     engineEdition,
     collation,
-    integratedSecurity,
-    clustered,
-    hadr,
-    fullText,
     lcid,
     charset,
     sortOrder,
@@ -773,11 +779,135 @@ export async function cmdServerInfo(opts) {
   console.log(`collation:        ${show(collation)}`);
   console.log(`LCID:             ${show(lcid)} (${show(charset)}, ${show(sortOrder)})`);
   console.log(`auth (config):    ${trusted ? "Windows (trusted)" : "SQL login"}`);
-  console.log(`integrated-only:  ${yesNo(integratedSecurity)}`);
-  console.log(`clustered:        ${yesNo(clustered)}`);
-  console.log(`hadr enabled:     ${yesNo(hadr)}`);
-  console.log(`full-text:        ${yesNo(fullText)}`);
   console.log(`test database:    ${db}`);
+}
+
+export async function cmdServerFeatures(opts) {
+  rejectNonConsoleReport(opts, "server features");
+
+  const { cfg } = await prepareContext(opts);
+
+  const testDb = cfg.testDb || "sstr_testdb";
+  const testDbEsc = testDb.replace(/'/g, "''");
+
+  const args = buildConnectionArgs(cfg, { database: "master" });
+  args.push(
+    "-h",
+    "-1",
+    "-W",
+    "-s",
+    "|",
+    "-Q",
+    `set nocount on;
+     select
+       isnull(cast(serverproperty('IsIntegratedSecurityOnly') as nvarchar(10)), ''),
+       isnull(cast(serverproperty('IsClustered')             as nvarchar(10)), ''),
+       isnull(cast(serverproperty('IsHadrEnabled')           as nvarchar(10)), ''),
+       isnull(cast(serverproperty('IsFullTextInstalled')     as nvarchar(10)), ''),
+       isnull(cast(serverproperty('IsPolyBaseInstalled')     as nvarchar(10)), ''),
+       isnull(cast(serverproperty('IsXTPSupported')          as nvarchar(10)), ''),
+       isnull(cast(serverproperty('IsTempDbMetadataMemoryOptimized') as nvarchar(10)), ''),
+       (select cast(value_in_use as nvarchar(10)) from sys.configurations where name = 'clr enabled'),
+       case when db_id('${testDbEsc}') is null then null
+          else (select cast(count(*) as nvarchar(10)) from sys.master_files
+                where database_id = db_id('${testDbEsc}') and type = 2)
+      end,
+      (select cast(count(*) as nvarchar(10)) from sys.master_files
+      where database_id = db_id('master') and type = 2);`,
+  );
+
+  const _runSqlcmd = cfg.runSqlcmd || runSqlcmd;
+  const res = await _runSqlcmd(args, { debug: opts.detailed, label: "serverFeatures" });
+  if (res.code !== 0) {
+    throw new Error(`Failed to query server features:\n${(res.stderr || res.stdout || "").trim()}`);
+  }
+
+  const line = res.stdout.trim().split(/\r?\n/)[0] || "";
+  const [integratedOnly, clustered, hadr, fullText, polybase, xtp, tempdbMo, clr, filestreamTest, filestreamMaster] =
+    line.split("|").map((s) => s.trim());
+
+  const yesNo = (v) => (v === "1" ? "yes" : v === "0" ? "no" : "(unknown)");
+  const filestreamState = (v) => {
+    if (v === "" || v == null || v.toUpperCase() === "NULL") return "(unknown)";
+    const n = Number(v);
+    return n > 0 ? "yes" : "no";
+  };
+
+  console.log(`clustered:            ${yesNo(clustered)}`);
+  console.log(`hadr enabled:         ${yesNo(hadr)}`);
+  console.log(`full-text:            ${yesNo(fullText)}`);
+  console.log(`polybase:             ${yesNo(polybase)}`);
+  console.log(`in-memory OLTP:       ${yesNo(xtp)}`);
+  console.log(`tempdb metadata MO:   ${yesNo(tempdbMo)}`);
+  console.log(`CLR enabled:          ${yesNo(clr)}`);
+  console.log(`integrated-only:      ${yesNo(integratedOnly)}`);
+  console.log(`FILESTREAM (test):    ${filestreamState(filestreamTest)}`);
+  console.log(`FILESTREAM (master):  ${filestreamState(filestreamMaster)}`);
+}
+
+export async function cmdServerList(opts) {
+  rejectNonConsoleReport(opts, "server list");
+
+  const { cfg, colorEnabled } = await prepareContext(opts);
+
+  const like = opts.pattern ? String(opts.pattern).replace(/'/g, "''") : null;
+  const where = like ? `where name like N'%${like}%'` : "";
+
+  const args = buildConnectionArgs(cfg, { database: "master" });
+  args.push(
+    "-h",
+    "-1",
+    "-W",
+    "-s",
+    "|",
+    "-Q",
+    `set nocount on;
+     select
+       d.name,
+       d.state_desc,
+       d.recovery_model_desc,
+       cast(isnull(sum(mf.size) * 8.0 / 1024.0, 0) as decimal(18, 2)) as size_mb,
+       isnull(d.owner_sid, 0)
+     from sys.databases d
+     left join sys.master_files mf on mf.database_id = d.database_id
+     ${where}
+     group by d.name, d.state_desc, d.recovery_model_desc, d.owner_sid
+     order by d.name;`,
+  );
+
+  const _runSqlcmd = cfg.runSqlcmd || runSqlcmd;
+  const res = await _runSqlcmd(args, { debug: opts.detailed, label: "serverList" });
+  if (res.code !== 0) {
+    throw new Error(`Failed to list databases:\n${(res.stderr || res.stdout || "").trim()}`);
+  }
+
+  const rows = res.stdout
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => l.split("|").map((s) => s.trim()));
+
+  if (rows.length === 0) {
+    console.log("No databases found.");
+    return;
+  }
+
+  const c = colorEnabled ? (code, s) => `\x1b[${code}m${s}\x1b[0m` : (_, s) => s;
+
+  const nameW = Math.max(4, ...rows.map((r) => r[0].length));
+  const stateW = Math.max(5, ...rows.map((r) => r[1].length));
+  const recW = Math.max(8, ...rows.map((r) => r[2].length));
+
+  console.log(
+    `${"name".padEnd(nameW)}  ${"state".padEnd(stateW)}  ${"recovery".padEnd(recW)}  ${"size_mb".padStart(10)}`,
+  );
+  console.log(`${"-".repeat(nameW)}  ${"-".repeat(stateW)}  ${"-".repeat(recW)}  ${"-".repeat(10)}`);
+
+  for (const [name, state, recovery, size] of rows) {
+    const marked = name.startsWith("sstr_") ? `${name} ${c("33", "(sstr)")}` : name;
+    const pad = name.padEnd(nameW) + (name.startsWith("sstr_") ? " ".repeat(7) : "");
+    console.log(`${pad}  ${state.padEnd(stateW)}  ${recovery.padEnd(recW)}  ${size.padStart(10)}`);
+  }
 }
 
 export async function cmdRun(opts) {
@@ -814,7 +944,7 @@ function rejectNonConsoleReport(opts, cmd) {
 // Argument parsing
 // ============================================================
 
-const ALLOWED_COMMANDS = ["init", "run", "list", "config", "connect", "clean", "options", "server", "help"];
+const ALLOWED_COMMANDS = ["init", "run", "list", "config", "connect", "clean", "options", "server", "sessions", "help"];
 
 function parseCliArgs(argv) {
   const opts = {
@@ -835,6 +965,9 @@ function parseCliArgs(argv) {
     yes: false,
     listFilter: "active",
     hadAnyArg: argv.length > 0,
+    serverSub: null,
+    sessionsSub: null,
+    targetDb: null,
   };
 
   const args = [...argv];
@@ -866,13 +999,27 @@ function parseCliArgs(argv) {
     if (opts.command === "server") {
       const sub = args[0];
       if (!sub || sub.startsWith("-")) {
-        throw new Error(`Missing server sub-command. Allowed: info, paths.`);
+        throw new Error(`Missing server sub-command. Allowed: info, paths, list, features.`);
       }
-      if (sub !== "info" && sub !== "paths") {
-        throw new Error(`Unknown server sub-command: ${sub}. Allowed: info, paths.`);
+      if (!["info", "paths", "list", "features"].includes(sub)) {
+        throw new Error(`Unknown server sub-command: ${sub}. Allowed: info, paths, list, features.`);
       }
       opts.serverSub = sub;
       args.shift();
+    } else if (opts.command === "sessions") {
+      const sub = args[0];
+      if (!["list", "drop"].includes(sub)) {
+        throw new Error(`Unknown sessions sub-command: ${sub}. Allowed: list, drop.`);
+      }
+      opts.sessionsSub = sub;
+      args.shift();
+      if (sub === "drop") {
+        const db = args.shift();
+        if (!db || db.startsWith("-")) {
+          throw new Error(`"sessions drop" requires a database name.`);
+        }
+        opts.targetDb = db;
+      }
     }
   }
 
@@ -1022,7 +1169,18 @@ export async function runCLI(argv) {
     case "help":
       return cmdHelp(opts);
     case "server":
-      return opts.serverSub === "info" ? cmdServerInfo(opts) : cmdServerPaths(opts);
+      switch (opts.serverSub) {
+        case "info":
+          return cmdServerInfo(opts);
+        case "paths":
+          return cmdServerPaths(opts);
+        case "list":
+          return cmdServerList(opts);
+        case "features":
+          return cmdServerFeatures(opts);
+        default:
+          throw new Error(`Unknown server sub-command: ${opts.serverSub}`);
+      }
     default:
       throw new Error(`Unknown command: ${opts.command}`);
   }

@@ -83,6 +83,19 @@ a directory. This is fixed in version `2.2.2`; set `backupPath` explicitly if yo
 Run `sstr server paths` to see the paths the server reports. These are the
 paths `sstr` uses when `backupPath` is empty.
 
+## `Cannot drop database ... because it is currently in use`
+
+Active sessions are holding the database. Run:
+
+```bash
+sstr server list
+sstr sessions list --db sstr_testdb
+```
+
+to see who is connected, then `sstr sessions drop sstr_testdb --yes` to
+release it. `sstr clean --yes` also drops `sstr_*` databases and will fail
+with the same error if sessions are active.
+
 ## `A file activation error occurred` (Msg 5105) during RESTORE
 
 This means SQL Server cannot create the restored `.mdf`/`.ldf` files at the target path. The directory in `backupPath` must be writable by the service account **for data files**, not just for `.bak` files.
