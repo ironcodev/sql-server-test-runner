@@ -11,7 +11,7 @@ import { checkConnection, databaseExists, dropDatabase, listSstrDatabases } from
 import { runSqlcmd, buildConnectionArgs } from "./sqlcmd.js";
 import { loadSstrEnv } from "./env.js";
 import { readTextFile } from "./file-utils.js";
-import { deepMerge, hasPath } from "./util.js";
+import { deepMerge, hasPath, makeColorizer } from "./util.js";
 import { getFileOptions, loadProjectOptions } from "./options.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -563,26 +563,23 @@ export async function cmdClean(opts) {
   if (opts.bail) throw new Error('"--bail" is only supported by "sstr run".');
   if (opts.keepDb) throw new Error('"--keep-db" is only supported by "sstr run".');
 
-  const { cfg } = await prepareContext(opts);
+  const { cfg, colorEnabled } = await prepareContext(opts);
+  const c = makeColorizer(colorEnabled);
 
   const testDb = cfg.testDb || "sstr_testdb";
   const backupPath = cfg.backupPath || null;
 
-  console.log("Cleaning up test artifacts...");
+  console.log(c("cyan", "Cleaning up test artifacts..."));
 
   const dbTargets = new Set();
 
-  // Remove this:
-  // if (await databaseExists(cfg, testDb, { debug: opts.detailed })) {
-  //   dbTargets.add(testDb);
-  // }
-
-  // Only when testDb was NOT configured:
-  if (!cfg.testDb && (await databaseExists(cfg, "sstr_testdb", { debug: opts.detailed }))) {
-    dbTargets.add("sstr_testdb");
+  // Only the default test database is ever created by sstr itself.
+  // testDb (when configured) is the user's database and must never be dropped.
+  if (!cfg.testDb) {
+    if (await databaseExists(cfg, "sstr_testdb", { debug: opts.detailed })) {
+      dbTargets.add("sstr_testdb");
+    }
   }
-
-  // Restored copies:
   const restored = await listSstrDatabases(cfg, testDb, { debug: opts.detailed });
   for (const d of restored) dbTargets.add(d);
 
@@ -592,10 +589,7 @@ export async function cmdClean(opts) {
       const entries = await readdir(backupPath, { withFileTypes: true });
       for (const e of entries) {
         const isSstrBackup = e.isFile() && e.name.startsWith("sstr_") && e.name.toLowerCase().endsWith(".bak");
-
-        if (isSstrBackup) {
-          backupFiles.push(join(backupPath, e.name));
-        }
+        if (isSstrBackup) backupFiles.push(join(backupPath, e.name));
       }
     } catch {
       // backupPath may not exist; ignore.
@@ -603,55 +597,57 @@ export async function cmdClean(opts) {
   }
 
   if (dbTargets.size === 0 && backupFiles.length === 0) {
-    console.log("Nothing to clean.");
+    console.log(c("gray", "Nothing to clean."));
     return;
   }
 
   if (dbTargets.size > 0) {
-    console.log("  Found databases:");
-    for (const d of [...dbTargets].sort()) console.log(`    - ${d}`);
+    console.log(c("cyan", "  Found databases:"));
+    for (const d of [...dbTargets].sort()) console.log(`    - ${c("yellow", d)}`);
   } else {
-    console.log("  Found databases: (none)");
+    console.log(c("gray", "  Found databases: (none)"));
   }
 
   if (opts.keepBackups) {
-    console.log("  Skipping backup files (--keep-backups).");
+    console.log(c("gray", "  Skipping backup files (--keep-backups)."));
   } else if (backupFiles.length > 0) {
-    console.log(`  Found backup files (${backupFiles.length}):`);
-    for (const f of backupFiles) console.log(`    - ${f}`);
+    console.log(c("cyan", `  Found backup files (${backupFiles.length}):`));
+    for (const f of backupFiles) console.log(`    - ${c("yellow", f)}`);
   } else {
-    console.log("  Found backup files: (none)");
+    console.log(c("gray", "  Found backup files: (none)"));
   }
 
   if (opts.dryRun) {
     console.log("");
-    console.log("[dry-run] No changes were made.");
+    console.log(c("gray", "[dry-run] No changes were made."));
     for (const d of [...dbTargets].sort()) {
-      console.log(`[dry-run] Would drop database "${d}".`);
+      console.log(c("gray", `[dry-run] Would drop database "${d}".`));
     }
     for (const f of backupFiles) {
-      console.log(`[dry-run] Would delete "${f}".`);
+      console.log(c("gray", `[dry-run] Would delete "${f}".`));
     }
     return;
   }
 
   if (!opts.yes) {
     console.log("");
-    const ok = await confirm("Proceed with cleanup? This cannot be undone. [y/N] ");
+    const ok = await confirm(`${c("red", "Proceed with cleanup? This cannot be undone. ")}${c("yellow", "[y/N]")} `);
     if (!ok) {
-      console.log("Aborted.");
+      console.log(c("gray", "Aborted."));
       return;
     }
   }
+  
+  console.log("");
 
   let droppedCount = 0;
   for (const d of [...dbTargets].sort()) {
     try {
       await dropDatabase(cfg, d, { debug: opts.detailed });
-      console.log(`  Dropped database "${d}".`);
+      console.log(`  ${c("green", "Dropped")} database ${c("cyan", d)}.`);
       droppedCount++;
     } catch (e) {
-      console.error(`  Failed to drop database "${d}": ${e.message}`);
+      console.error(`  ${c("red", "Failed")} to drop database ${c("cyan", d)}: ${e.message}`);
     }
   }
 
@@ -659,10 +655,10 @@ export async function cmdClean(opts) {
   for (const f of backupFiles) {
     try {
       await unlink(f);
-      console.log(`  Deleted "${f}".`);
+      console.log(`  ${c("green", "Deleted")} ${c("cyan", f)}.`);
       deletedCount++;
     } catch (e) {
-      console.error(`  Failed to delete "${f}": ${e.message}`);
+      console.error(`  ${c("red", "Failed")} to delete ${c("cyan", f)}: ${e.message}`);
     }
   }
 
@@ -922,7 +918,7 @@ export async function cmdServerDb(opts) {
     const [name, state, recovery, size] = rows[i];
     const isSstr = name.startsWith("sstr_") || name.includes("_sstr_");
     const label = isSstr ? `${name} ${c("33", "(sstr)")}` : name;
-    
+
     console.log(`${label.padEnd(nameW)}  ${state.padEnd(stateW)}  ${recovery.padEnd(recW)}  ${size.padStart(10)}`);
   }
 }
