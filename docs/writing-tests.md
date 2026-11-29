@@ -133,6 +133,7 @@ one file.
 | `preScript` | string or string[] | `null` | Path(s) to `.sql` file(s) that run before this test. |
 | `postScript` | string or string[] | `null` | Path(s) to `.sql` file(s) that run after this test. |
 | `throws` | boolean or number | `false` | Require the test to fail (any error, or a specific SQL Server error number). |
+| `sessionOptions` | object | `{}` | Session-level `SET` options to apply before the test runs. Keys are snake_case names (`quoted_identifier`, `ansi_nulls`, `ansi_padding`, `arithabort`, `xact_abort`, etc.); values are `"ON"`/`"OFF"` or `true`/`false`. |
 
 `preScript` and `postScript` (file-level and per-SP) support three placeholders:
 
@@ -173,6 +174,29 @@ For `tests/procedures/my_udf.test.sql`, the above resolves to
 3. `files.<name>` in `tests/sstr.json`
 4. `<procName>` in `tests/sum.test.json`
 5. CLI switches (e.g. `--no-transaction`)
+
+### `sessionOptions`
+
+Runs `SET` statements on the session before the test procedure is invoked.
+This is useful when a test depends on a session option being active from the
+very first statement of the procedure, not partway through it:
+
+```json
+{
+  "test_something": {
+    "sessionOptions": {
+      "ansi_padding": "ON",
+      "xact_abort": "ON"
+    }
+  }
+}
+```
+
+> `QUOTED_IDENTIFIER` and `ANSI_NULLS` are not controlled here. `SQL Server`
+> stores these two settings with the procedure definition at `CREATE/ALTER`
+> time, and ignores them at execution time. To control them, put
+> `set quoted_identifier on; go` and/or `set ansi_nulls on; go` at the top of
+> the test file, before the create or alter proc statement.
 
 ### Errors and warnings
 

@@ -221,7 +221,8 @@ const SAMPLE_OPTIONS_JSON = `{
     "timeout": null,
     "preScript": null,
     "postScript": null,
-    "throws": false
+    "throws": false,
+    "sessionOptions": { "ansi_padding": "ON" }
   },
   "tests": {
     "example_test_name": {
@@ -292,7 +293,11 @@ Available options:
   throws        boolean   If true, the test must fail with any error.
                 | number  If a number, the test must fail with that SQL Server
                           error number (default: false).
-
+                          
+  sessionOptions  object    Session-level SET options applied before the
+                            test runs. Keys are snake_case (ansi_padding,
+                            xact_abort, ...); values are "ON"/"OFF" or
+                            true/false. Default: {} (no SET emitted).
 Priority (low to high):
 
   1. sstr defaults

@@ -14,6 +14,7 @@ export const DEFAULT_OPTIONS = {
   preScript: null,
   postScript: null,
   throws: false,
+  sessionOptions: {},
 };
 
 /**
@@ -27,6 +28,7 @@ export const KNOWN_OPTIONS = new Set([
   "preScript",
   "postScript",
   "throws",
+  "sessionOptions",
 ]);
 
 const DEFAULT_PROJECT_OPTIONS_FILE = "tests/sstr.json";
@@ -76,10 +78,7 @@ function fileKeys(testFilePath, testsDir) {
  * The file structure is:
  *   { "files": { "sum": { "skip": true }, "procedures/phase1/sum": { ... } } }
  */
-export async function loadProjectOptions(
-  cwd,
-  optionsFilePath = DEFAULT_PROJECT_OPTIONS_FILE,
-) {
+export async function loadProjectOptions(cwd, optionsFilePath = DEFAULT_PROJECT_OPTIONS_FILE) {
   const fullPath = join(cwd, optionsFilePath);
   const testsDir = join(cwd, "tests");
 
@@ -98,17 +97,13 @@ export async function loadProjectOptions(
   const warnings = [];
   const filesRaw = parsed.files ?? {};
   if (typeof filesRaw !== "object" || Array.isArray(filesRaw)) {
-    throw new Error(
-      `Invalid JSON in "${fullPath}": "files" must be an object.`,
-    );
+    throw new Error(`Invalid JSON in "${fullPath}": "files" must be an object.`);
   }
 
   const files = new Map();
   for (const [name, opts] of Object.entries(filesRaw)) {
     if (opts === null || typeof opts !== "object" || Array.isArray(opts)) {
-      throw new Error(
-        `Invalid JSON in "${fullPath}": "files.${name}" must be an object.`,
-      );
+      throw new Error(`Invalid JSON in "${fullPath}": "files.${name}" must be an object.`);
     }
     for (const key of Object.keys(opts)) {
       if (!KNOWN_OPTIONS.has(key)) {
@@ -118,6 +113,29 @@ export async function loadProjectOptions(
         );
       }
     }
+
+    // NEW: validate sessionOptions shape, same rules as loadTestOptions.
+    const so = opts.sessionOptions;
+    if (so !== undefined && so !== null) {
+      if (typeof so !== "object" || Array.isArray(so)) {
+        throw new Error(`Invalid JSON in "${fullPath}": "files.${name}.sessionOptions" must be an object.`);
+      }
+      for (const [opt, val] of Object.entries(so)) {
+        if (!/^[a-z_]+$/.test(opt)) {
+          throw new Error(
+            `Invalid sessionOptions key "${opt}" in "files.${name}" of "${fullPath}". Keys must be snake_case.`,
+          );
+        }
+        const ok = val === true || val === false || (typeof val === "string" && /^(on|off)$/i.test(val));
+        if (!ok) {
+          throw new Error(
+            `Invalid sessionOptions value for "${opt}" in "files.${name}" of "${fullPath}": ` +
+              `expected "ON"/"OFF" or true/false.`,
+          );
+        }
+      }
+    }
+
     files.set(normalizePath(name), opts);
   }
 
@@ -150,10 +168,7 @@ export function getFileOptions(projectOptions, testFilePath) {
     if (opts) merged = { ...merged, ...opts };
   }
   for (const key of ["preScript", "postScript"]) {
-    if (
-      !Object.prototype.hasOwnProperty.call(merged, key) &&
-      projectOptions[key] != null
-    ) {
+    if (!Object.prototype.hasOwnProperty.call(merged, key) && projectOptions[key] != null) {
       merged[key] = projectOptions[key];
       merged[`__${key}FromTopLevel`] = true; // internal marker
     }
@@ -195,9 +210,7 @@ export async function loadTestOptions(testFilePath) {
   }
 
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error(
-      `Invalid JSON in "${jsonPath}": expected an object at the top level.`,
-    );
+    throw new Error(`Invalid JSON in "${jsonPath}": expected an object at the top level.`);
   }
 
   const tests = new Map();
@@ -209,31 +222,35 @@ export async function loadTestOptions(testFilePath) {
       );
       continue;
     }
-    if (
-      procOpts === null ||
-      typeof procOpts !== "object" ||
-      Array.isArray(procOpts)
-    ) {
-      throw new Error(
-        `Invalid JSON in "${jsonPath}": "${procName}" must be an object.`,
-      );
-    }
-    for (const key of Object.keys(procOpts)) {
-      if (!KNOWN_OPTIONS.has(key)) {
-        warnings.push(
-          `Unknown option "${key}" for test "${procName}" in "${jsonPath}". ` +
-            `Allowed: ${[...KNOWN_OPTIONS].join(", ")}.`,
-        );
-      }
+    if (procOpts === null || typeof procOpts !== "object" || Array.isArray(procOpts)) {
+      throw new Error(`Invalid JSON in "${jsonPath}": "${procName}" must be an object.`);
     }
     tests.set(procName.toLowerCase(), procOpts);
     // In loadTestOptions, after checking keys:
     for (const [k, v] of Object.entries(procOpts)) {
-      if (k === "preScript" || k === "postScript") {
-        if (v != null && typeof v !== "string" && !Array.isArray(v)) {
-          throw new Error(
-            `"${k}" for test "${procName}" must be a string or an array of strings.`,
-          );
+      if (!KNOWN_OPTIONS.has(k)) {
+        warnings.push(
+          `Unknown option "${k}" for test "${procName}" in "${jsonPath}". ` +
+            `Allowed: ${[...KNOWN_OPTIONS].join(", ")}.`,
+        );
+        continue;
+      }
+      if (k === "sessionOptions") {
+        if (v === null || typeof v !== "object" || Array.isArray(v)) {
+          throw new Error(`Invalid JSON in "${jsonPath}": "sessionOptions" for "${procName}" must be an object.`);
+        }
+        for (const [opt, val] of Object.entries(v)) {
+          if (!/^[a-z_]+$/.test(opt)) {
+            throw new Error(
+              `Invalid sessionOptions key "${opt}" for "${procName}" in "${jsonPath}". Keys must be snake_case.`,
+            );
+          }
+          const ok = val === true || val === false || (typeof val === "string" && /^(on|off)$/i.test(val));
+          if (!ok) {
+            throw new Error(
+              `Invalid sessionOptions value for "${opt}" in "${procName}": ` + `expected "ON"/"OFF" or true/false.`,
+            );
+          }
         }
       }
     }
@@ -252,19 +269,21 @@ export async function loadTestOptions(testFilePath) {
  *   4. per-SP options (from the per-file JSON)
  *   5. CLI overrides (e.g. --no-transaction)
  */
-export function resolveOptions({
-  configDefaults = {},
-  fileOptions = {},
-  testOptions = {},
-  cliOverrides = {},
-} = {}) {
-  return {
+export function resolveOptions({ configDefaults = {}, fileOptions = {}, testOptions = {}, cliOverrides = {} } = {}) {
+  const merged = {
     ...DEFAULT_OPTIONS,
     ...configDefaults,
     ...fileOptions,
     ...testOptions,
     ...cliOverrides,
   };
+  merged.sessionOptions = {
+    ...(configDefaults.sessionOptions || {}),
+    ...(fileOptions.sessionOptions || {}),
+    ...(testOptions.sessionOptions || {}),
+    ...(cliOverrides.sessionOptions || {}),
+  };
+  return merged;
 }
 
 /**

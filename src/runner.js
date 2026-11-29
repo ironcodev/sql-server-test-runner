@@ -499,6 +499,7 @@ export async function run(
             debug,
             useTransaction: useTran,
             queryTimeout: testTimeout,
+            sessionOptions: effective.sessionOptions
           });
           const t2 = nowMs() - t1;
 

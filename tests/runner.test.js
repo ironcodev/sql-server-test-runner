@@ -17,7 +17,11 @@ const fakeRunSqlcmd = async (args, options) => {
   if (iIndex !== -1) {
     const filePath = args[iIndex + 1] || "";
     let content = "";
-    try { content = await readTextFile(filePath); } catch { /* ignore */ }
+    try {
+      content = await readTextFile(filePath);
+    } catch {
+      /* ignore */
+    }
     if (content.includes("FAIL_ME")) {
       return { code: 1, stdout: "", stderr: "Msg 50000, Level 16, State 1, Server x, Line 1" };
     }
@@ -50,7 +54,9 @@ mock.module("../src/database.js", {
     backupAndRestore: async (_cfg, source, target) => `/tmp/sstr_${source}_${target}.bak`,
     listSstrDatabases: async () => [],
     listStoredProcedures: async () => globalThis.__testProcedures ?? [],
-    executeTestProcedure: async (_cfg, _db, fullName) => {
+    executeTestProcedure: async (_cfg, _db, fullName, opts) => {
+      globalThis.__lastSessionOptions = opts?.sessionOptions ?? null;
+      
       const lower = fullName.toLowerCase();
       if (lower.includes("fail")) {
         return {
@@ -351,5 +357,21 @@ describe("run", () => {
     const reporter = await run(cfg, { cwd: root });
 
     assert.equal(reporter.hasFailures, false);
+  });
+
+  test("passes sessionOptions from the per-SP JSON to executeTestProcedure", async () => {
+    await resetRoot();
+    globalThis.__testProcedures = ["dbo.test_pass"];
+    await writeTestFile("sum.test.sql", "select 1");
+    await writeOptionsFile("sum.test.sql", {
+      test_pass: { sessionOptions: { ansi_padding: "ON" } },
+    });
+
+    const cfg = baseConfig({ testDb: "sstr_runner_sessionopts" });
+    await run(cfg, { cwd: root });
+
+    // The mocked executeTestProcedure needs to capture the option. If the mock
+    // doesn't already accept a 4th argument, extend it to record it and assert here.
+    assert.deepEqual(globalThis.__lastSessionOptions, { ansi_padding: "ON" });
   });
 });

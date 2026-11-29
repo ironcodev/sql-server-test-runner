@@ -18,12 +18,7 @@ export function buildSqlServerPath(dir, fileName, platform = process.platform) {
   return full.replace(/'/g, "''");
 }
 
-async function queryScalar(
-  cfg,
-  query,
-  database = "master",
-  { debug = false, label } = {},
-) {
+async function queryScalar(cfg, query, database = "master", { debug = false, label } = {}) {
   const args = buildConnectionArgs(cfg, { database });
   const _runSqlcmd = cfg.runSqlcmd || runSqlcmd;
   args.push("-h", "-1", "-W", "-Q", query);
@@ -34,12 +29,7 @@ async function queryScalar(
   return res.stdout.trim();
 }
 
-async function queryRows(
-  cfg,
-  query,
-  database = "master",
-  { debug = false, label } = {},
-) {
+async function queryRows(cfg, query, database = "master", { debug = false, label } = {}) {
   const args = buildConnectionArgs(cfg, { database });
   const _runSqlcmd = cfg.runSqlcmd || runSqlcmd;
   args.push("-h", "-1", "-W", "-s", "|", "-Q", query);
@@ -54,37 +44,24 @@ async function queryRows(
     .map((line) => line.split("|"));
 }
 
-export async function checkConnection(
-  cfg,
-  { debug = false, label = "checkConnection" } = {},
-) {
+export async function checkConnection(cfg, { debug = false, label = "checkConnection" } = {}) {
   const args = buildConnectionArgs(cfg, { database: "master" });
   const _runSqlcmd = cfg.runSqlcmd || runSqlcmd;
   args.push("-Q", "select 1");
   const res = await _runSqlcmd(args, { debug, label });
   if (res.code !== 0) {
-    throw new Error(
-      `Failed to connect to the server:\n${(res.stderr || res.stdout || "").trim()}`,
-    );
+    throw new Error(`Failed to connect to the server:\n${(res.stderr || res.stdout || "").trim()}`);
   }
 }
 
-export async function databaseExists(
-  cfg,
-  dbName,
-  { debug = false, label = "databaseExists" } = {},
-) {
+export async function databaseExists(cfg, dbName, { debug = false, label = "databaseExists" } = {}) {
   const safe = dbName.replace(/'/g, "''");
   const q = `set nocount on; select case when db_id('${safe}') is null then 0 else 1 end`;
   const out = await queryScalar(cfg, q, "master", { debug, label });
   return out.startsWith("1");
 }
 
-export async function createDatabase(
-  cfg,
-  dbName,
-  { debug = false, label = "createDatabase" } = {},
-) {
+export async function createDatabase(cfg, dbName, { debug = false, label = "createDatabase" } = {}) {
   const safe = dbName.replace(/[\]\[]/g, "");
   await queryScalar(cfg, `create database [${safe}]`, "master", {
     debug,
@@ -92,11 +69,7 @@ export async function createDatabase(
   });
 }
 
-export async function dropDatabase(
-  cfg,
-  dbName,
-  { debug = false, label = "dropDatabase" } = {},
-) {
+export async function dropDatabase(cfg, dbName, { debug = false, label = "dropDatabase" } = {}) {
   const safe = dbName.replace(/[\]\[]/g, "");
   const safeStr = safe.replace(/'/g, "''");
   const q = `
@@ -108,10 +81,7 @@ export async function dropDatabase(
   await queryScalar(cfg, q, "master", { debug, label });
 }
 
-async function resolveBackupDir(
-  cfg,
-  { debug = false, label = "resolveBackupDir" } = {},
-) {
+async function resolveBackupDir(cfg, { debug = false, label = "resolveBackupDir" } = {}) {
   if (cfg.backupPath && cfg.backupPath.trim() !== "") {
     const dir = cfg.backupPath;
     try {
@@ -139,16 +109,14 @@ async function resolveBackupDir(
   );
   const res = await _runSqlcmd(args, { debug, label });
   if (res.code !== 0) {
-    throw new Error(
-      `Failed to query SQL Server default paths: ${res.stderr || res.stdout}`,
-    );
+    throw new Error(`Failed to query SQL Server default paths: ${res.stderr || res.stdout}`);
   }
   const line = res.stdout.trim().split(/\r?\n/)[0] || "";
   const [backupPath, dataPath, logPath] = line.split("|").map((s) => s.trim());
 
   // sqlcmd prints NULL as the literal text "NULL" with -h -1.
   // Treat that as missing.
-  const valid = (v) => v && v.toUpperCase() !== "NULL" ? v : null;
+  const valid = (v) => (v && v.toUpperCase() !== "NULL" ? v : null);
 
   const dir = valid(backupPath) || valid(dataPath) || valid(logPath);
   if (!dir) {
@@ -165,12 +133,7 @@ async function resolveBackupDir(
  * Backs up sourceDb to a .bak file, then restores it under targetDb.
  * Filegroups and their files are preserved.
  */
-export async function backupAndRestore(
-  cfg,
-  sourceDb,
-  targetDb,
-  { debug = false } = {},
-) {
+export async function backupAndRestore(cfg, sourceDb, targetDb, { debug = false } = {}) {
   const safeSource = sourceDb.replace(/[\]\[]/g, "");
   const safeTarget = targetDb.replace(/[\]\[]/g, "");
   const safeSourceStr = safeSource.replace(/'/g, "''");
@@ -226,11 +189,7 @@ export async function backupAndRestore(
 /**
  * Lists stored procedures in the given database, formatted as "schema.name".
  */
-export async function listStoredProcedures(
-  cfg,
-  dbName,
-  { debug = false, label = "listStoredProcedures" } = {},
-) {
+export async function listStoredProcedures(cfg, dbName, { debug = false, label = "listStoredProcedures" } = {}) {
   const q = `
     set nocount on;
     select s.name + '.' + p.name
@@ -242,6 +201,18 @@ export async function listStoredProcedures(
     .split(/\r?\n/)
     .map((s) => s.trim())
     .filter(Boolean);
+}
+
+function buildSetLines(sessionOptions) {
+  if (!sessionOptions) return "";
+  const lines = [];
+  for (const [key, value] of Object.entries(sessionOptions)) {
+    const onOff = value === true ? "ON" : value === false ? "OFF" : String(value).toUpperCase();
+    // key is validated as snake_case in options.js; uppercase for T-SQL.
+    const optName = key.toUpperCase();
+    lines.push(`set ${optName} ${onOff};`);
+  }
+  return lines.length ? lines.join("\n      ") + "\n      " : "";
 }
 
 /**
@@ -260,7 +231,7 @@ export async function executeTestProcedure(
   cfg,
   dbName,
   fullName,
-  { debug = false, useTransaction = true, queryTimeout = null } = {},
+  { debug = false, useTransaction = true, queryTimeout = null, sessionOptions = null } = {},
 ) {
   const [schema, name] = fullName.split(".");
   if (!schema || !name) {
@@ -298,6 +269,8 @@ export async function executeTestProcedure(
     execCall = `exec [${schema}].[${name}] ${paramList}`;
   }
 
+  const setLines = buildSetLines(sessionOptions);
+
   let execSql;
   if (useTransaction) {
     // Wrap the procedure call in a transaction and always roll back so that
@@ -311,7 +284,7 @@ export async function executeTestProcedure(
     //   error (if any) instead of a "no corresponding BEGIN" message.
     execSql = `
       set nocount on;
-      begin transaction;
+      ${setLines}begin transaction;
       begin try
         ${execCall};
         if @@trancount > 0 rollback transaction;
@@ -322,7 +295,7 @@ export async function executeTestProcedure(
       end catch
     `;
   } else {
-    execSql = `set nocount on; ${execCall};`;
+    execSql = `set nocount on;\n      ${setLines}${execCall};`;
   }
 
   const args = buildConnectionArgs(cfg, { database: dbName });
@@ -347,11 +320,7 @@ export async function executeTestProcedure(
  * Returns the list of databases whose names start with `${prefix}_sstr_`.
  * Uses ESCAPE to treat underscores literally.
  */
-export async function listSstrDatabases(
-  cfg,
-  prefix,
-  { debug = false, label = "listSstrDatabases" } = {},
-) {
+export async function listSstrDatabases(cfg, prefix, { debug = false, label = "listSstrDatabases" } = {}) {
   const safe = prefix.replace(/'/g, "''").replace(/[_%]/g, (m) => `\\${m}`);
   const q = `
     set nocount on;

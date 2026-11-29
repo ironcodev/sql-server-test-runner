@@ -99,4 +99,21 @@ describe("normalizeThrows", () => {
   test("returns false for strings that are not booleans or numbers", () => {
     assert.equal(normalizeThrows("abc"), false);
   });
+
+  test("sessionOptions default to an empty object", () => {
+    const result = resolveOptions();
+    assert.deepEqual(result.sessionOptions, {});
+  });
+
+  test("sessionOptions shallow-merge across layers", () => {
+    const result = resolveOptions({
+      configDefaults: { sessionOptions: { ansi_padding: "ON" } },
+      fileOptions: { sessionOptions: { xact_abort: "ON" } },
+      testOptions: { sessionOptions: { ansi_padding: "OFF" } },
+    });
+    assert.deepEqual(result.sessionOptions, {
+      ansi_padding: "OFF",
+      xact_abort: "ON",
+    });
+  });
 });

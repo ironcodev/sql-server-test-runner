@@ -47,8 +47,7 @@ mock.module("../src/sqlcmd.js", {
   },
 });
 
-const { executeTestProcedure, buildSqlServerPath } =
-  await import("../src/database.js");
+const { executeTestProcedure, buildSqlServerPath } = await import("../src/database.js");
 
 function baseConfig(overrides = {}) {
   return {
@@ -98,17 +97,11 @@ describe("executeTestProcedure", () => {
   test("looks up parameters and executes with null for each", async () => {
     sqlcmdCalls.length = 0;
 
-    const res = await executeTestProcedure(
-      baseConfig(),
-      "testdb",
-      "dbo.test_pass",
-    );
+    const res = await executeTestProcedure(baseConfig(), "testdb", "dbo.test_pass");
 
     assert.equal(res.code, 0);
 
-    const execCall = sqlcmdCalls.find((args) =>
-      args.join(" ").includes("exec ["),
-    );
+    const execCall = sqlcmdCalls.find((args) => args.join(" ").includes("exec ["));
     assert.ok(execCall, "expected an exec call");
     const sql = execCall.join(" ");
 
@@ -127,9 +120,7 @@ describe("executeTestProcedure", () => {
       useTransaction: false,
     });
 
-    const execCall = sqlcmdCalls.find((args) =>
-      args.join(" ").includes("exec ["),
-    );
+    const execCall = sqlcmdCalls.find((args) => args.join(" ").includes("exec ["));
     const sql = execCall.join(" ");
 
     assert.doesNotMatch(sql, /begin transaction/);
@@ -144,9 +135,7 @@ describe("executeTestProcedure", () => {
       queryTimeout: 5,
     });
 
-    const execCall = sqlcmdCalls.find((args) =>
-      args.join(" ").includes("exec ["),
-    );
+    const execCall = sqlcmdCalls.find((args) => args.join(" ").includes("exec ["));
 
     const tIndex = execCall.indexOf("-t");
     assert.notEqual(tIndex, -1, "expected -t in args");
@@ -160,9 +149,7 @@ describe("executeTestProcedure", () => {
       queryTimeout: null,
     });
 
-    const execCall = sqlcmdCalls.find((args) =>
-      args.join(" ").includes("exec ["),
-    );
+    const execCall = sqlcmdCalls.find((args) => args.join(" ").includes("exec ["));
 
     assert.equal(execCall.indexOf("-t"), -1);
   });
@@ -177,9 +164,37 @@ describe("executeTestProcedure", () => {
   });
 
   test("throws on an invalid procedure name", async () => {
-    await assert.rejects(
-      () => executeTestProcedure(baseConfig(), "testdb", "no_schema"),
-      /Invalid procedure name/,
-    );
+    await assert.rejects(() => executeTestProcedure(baseConfig(), "testdb", "no_schema"), /Invalid procedure name/);
+  });
+
+  test("prepends SET lines before the transaction when sessionOptions is given", async () => {
+    sqlcmdCalls.length = 0;
+
+    await executeTestProcedure(baseConfig(), "testdb", "dbo.test_pass", {
+      sessionOptions: { ansi_padding: "ON", xact_abort: true },
+    });
+
+    const execCall = sqlcmdCalls.find((args) => args.join(" ").includes("exec ["));
+    const sql = execCall.join(" ");
+
+    assert.match(sql, /set ANSI_PADDING ON;/);
+    assert.match(sql, /set XACT_ABORT ON;/);
+    // SET lines must come before the transaction.
+    const setIdx = sql.indexOf("set ANSI_PADDING ON;");
+    const txIdx = sql.indexOf("begin transaction");
+    assert.ok(setIdx !== -1 && txIdx !== -1 && setIdx < txIdx);
+  });
+
+  test("emits no SET lines when sessionOptions is empty", async () => {
+    sqlcmdCalls.length = 0;
+
+    await executeTestProcedure(baseConfig(), "testdb", "dbo.test_pass", {
+      sessionOptions: {},
+    });
+
+    const execCall = sqlcmdCalls.find((args) => args.join(" ").includes("exec ["));
+    const sql = execCall.join(" ");
+    assert.doesNotMatch(sql, /set ANSI_PADDING/);
+    assert.doesNotMatch(sql, /set XACT_ABORT/);
   });
 });

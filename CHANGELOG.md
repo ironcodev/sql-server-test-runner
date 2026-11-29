@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are dimmed (TTY only). In non-TTY output, prints plain JSON.
 - `sstr list` accepts `active` (default), `skipped`, and `all` sub-commands.
   `all` marks skipped files in yellow with a `(skipped)` suffix.
+- Per-test `sessionOptions` object in `tests/sstr.json` and per-SP JSON.
+  Keys are snake_case `SET` option names (`ansi_padding`, `xact_abort`, ...);
+  values are `"ON"`/`"OFF"` or `true`/`false`. `sstr` emits the
+  corresponding `SET` statements before the test's transaction. Note:
+  `QUOTED_IDENTIFIER` and `ANSI_NULLS` are stored with the procedure
+  definition and cannot be changed at execution time.
   
 ### Fixed
 

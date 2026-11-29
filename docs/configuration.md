@@ -183,6 +183,11 @@ every file to have the sibling script. Missing files for files.<name>
 overrides, per-SP hooks, and `scripts.*` in `sstr.config.json` remain
 hard errors.
 
+Each `files.<name>` entry accepts the same per-test options as the per-SP JSON
+files: `transaction`, `logExecution`, `skip`, `timeout`, `preScript`,
+`postScript`, `throws`, and `sessionOptions`. See
+[Writing Tests](https://github.com/ironcodev/sql-server-test-runner/blob/main/docs/writing-tests.md) for the full reference.
+
 ### Per-SP options (`tests/sum.test.json`)
 
 The JSON file next to a test file contains **only per-SP settings**. It is a
