@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   corresponding `SET` statements before the test's transaction. Note:
   `QUOTED_IDENTIFIER` and `ANSI_NULLS` are stored with the procedure
   definition and cannot be changed at execution time.
+- Assertions `IsNullOrEmpty`, and `nvarchar(max)` variants of the null/empty
+  checks: `IsMaxEmpty`, `IsMaxNull`, `IsMaxNotNull`, `IsMaxNullOrEmpty`,
+  `IsMaxNumeric`. The `IsMax*` family exists because `sql_variant` cannot hold
+  `nvarchar(max)` values longer than 4000 characters.
   
 ### Fixed
 
@@ -48,7 +52,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `{test-file}` and `{test-filename}` now also strip a trailing `.test` or
   `.spec` from the test file name, so `column_default.test.sql` expands to
   `column_default` instead of `column_default.test`.
-
+- `IsEmpty` now passes when the value is `NULL` or, after trimming, an empty
+  string. Previously it failed on `NULL`.
+  
 ## [2.2.1] - 2026-11-22
 
 ### Fixed

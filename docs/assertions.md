@@ -43,7 +43,19 @@ procedure calls several assertions and you need to know which one failed.
 | `IsNull` | `@a` | `@a` is not null. |
 | `IsNotNull` | `@a` | `@a` is null. |
 | `IsNumeric` | `@a` | `@a` is null or cannot be cast to `float`. |
-| `IsEmpty` | `@a` | `@a` is null or not an empty string. |
+| `IsEmpty` | `@a` | `@a` is not `NULL` and, after trimming, is not an empty string. Whitespace-only strings pass. |
+| `IsNullOrEmpty` | `@a` | `@a` is not `NULL` and is not a zero-length string. Whitespace-only strings fail. |
+| `IsMaxEmpty` | `@a nvarchar(max)` | `@a` is not `NULL` and, after trimming, is not an empty string. Whitespace-only strings pass. Use for values longer than 4000 characters. |
+| `IsMaxNullOrEmpty` | `@a nvarchar(max)` | `@a` is not `NULL` and is not a zero-length string. Whitespace-only strings fail. Use for values longer than 4000 characters. |
+| `IsMaxNull` | `@a nvarchar(max)` | `@a` is not `NULL`. Use for values longer than 4000 characters. |
+| `IsMaxNotNull` | `@a nvarchar(max)` | `@a` is `NULL`. Use for values longer than 4000 characters. |
+| `IsMaxNumeric` | `@a nvarchar(max)` | `@a` is not `NULL` and cannot be cast to `float`. Use for values longer than 4000 characters. |
+
+> `IsEmpty` and `IsNullOrEmpty` differ on whitespace: `IsEmpty` treats a
+> whitespace-only string (after trimming) as empty, while `IsNullOrEmpty` only
+> accepts a zero-length string. Use `IsEmpty` when whitespace should count as
+> "no value," and `IsNullOrEmpty` when only a true empty string (or `NULL`)
+> should pass.
 
 ### comparison
 
@@ -97,7 +109,7 @@ Use `*Ordinal` when you need case- or accent-sensitive comparison but do not car
 
 ## `sql_variant` and the 4000-character limit
 
-`Equals` and `NotEquals` accept `sql_variant`, which can hold any SQL Server type but caps `nvarchar`/`varchar` values at 4000 characters and fail with a truncation error for large strings. If your value may be longer, use `MaxEquals` / `MaxNotEquals`, which accept `nvarchar(max)` directly. Most types (integers, decimals, dates, strings) convert to `nvarchar(max)` implicitly; types that do not (e.g. `varbinary`, `xml`, `sql_variant`) must be cast explicitly:
+`Equals` and `NotEquals`, and the `Is*` assertions accept `sql_variant`, which can hold any SQL Server type but caps `nvarchar`/`varchar` values at 4000 characters and fail with a truncation error for large strings. If your value may be longer, use the `Max*` variant of the same assertion (`MaxEquals`, `IsMaxNull`, `IsMaxEmpty`, `IsMaxNumeric`, ...), which accepts `nvarchar(max)` directly. Most types (integers, decimals, dates, strings) convert to `nvarchar(max)` implicitly; types that do not (e.g. `varbinary`, `xml`, `sql_variant`) must be cast explicitly:
 
 ```sql
 exec Assert.MaxEquals cast(@a as nvarchar(max)), cast(@b as nvarchar(max));
