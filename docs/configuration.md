@@ -209,6 +209,26 @@ Priority (low to high):
 4. `<procName>` in `tests/sum.test.json`
 5. CLI switches (e.g. `--no-transaction`)
 
+## Inspecting the effective config
+
+`sstr config` prints the merged config (base + env + CLI overrides). It shows
+only what you wrote.
+
+`sstr config full` prints the **effective** config: every key the tool uses,
+with built-in defaults filled in. Keys from your config are printed normally;
+keys from defaults are dimmed (on a TTY). Use it when you want to confirm what
+the tool is actually reading, for example after an env merge:
+
+```bash
+sstr config full --env development
+```
+
+In a non-TTY, the output is plain JSON, so you can redirect it to a file:
+
+```bash
+sstr config full --env ci > effective.json
+```
+
 ## Example: base + env
 
 `sstr.config.json`:

@@ -13,4 +13,30 @@ function makeColorizer(enabled) {
   return (color, s) => `${COLORS[color] || ""}${s}${COLORS.reset}`;
 }
 
-export { COLORS, makeColorizer };
+function deepMerge(target, source) {
+  if (source === null || typeof source !== "object" || Array.isArray(source)) {
+    return source === undefined ? target : source;
+  }
+  if (target === null || typeof target !== "object" || Array.isArray(target)) {
+    return source;
+  }
+  const out = { ...target };
+  for (const [key, value] of Object.entries(source)) {
+    if (value === undefined) continue;
+    out[key] =
+      value !== null && typeof value === "object" && !Array.isArray(value) ? deepMerge(target[key], value) : value;
+  }
+  return out;
+}
+
+function hasPath(obj, path) {
+  let cur = obj;
+  for (const key of path) {
+    if (cur == null || typeof cur !== "object") return false;
+    if (!Object.prototype.hasOwnProperty.call(cur, key)) return false;
+    cur = cur[key];
+  }
+  return true;
+}
+
+export { COLORS, makeColorizer, deepMerge, hasPath };

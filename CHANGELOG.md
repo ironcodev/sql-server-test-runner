@@ -19,7 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file level and per-SP.
 - `tests/sstr.json` accepts top-level `preScript` / `postScript`, applied to
   every test file and overridable per file (`null` disables the default).
-
+- `sstr config full` — prints the effective config with built-in defaults
+  filled in. User-supplied keys are printed normally; default-supplied keys
+  are dimmed (TTY only). In non-TTY output, prints plain JSON.
+  
 ### Fixed
 
 - Backup path resolution on instances where

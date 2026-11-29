@@ -66,14 +66,25 @@ sstr list --test-regex "tests/.*\\.sql$"
 sstr list --env development
 ```
 
-### `sstr config`
+### `sstr config [full]`
 
 Prints the final merged config as JSON and exits. May contain credentials — do not save or share it unredacted.
 
+With the optional `full` sub-command, prints the **effective** config: every
+key the tool actually uses, including built-in defaults. Keys that came from
+your `sstr.config.json` (or env file, or CLI overrides) are printed normally;
+keys filled in by built-in defaults are dimmed (on a TTY). This is useful to
+see exactly what the tool is using, not just what you wrote.
+
 ```bash
 sstr config
+sstr config full
 sstr config --env development
+sstr config full --env development
 ```
+
+On a non-TTY (CI, redirected output), `config full` prints plain JSON with no
+colors, so `sstr config full > effective.json` produces a valid JSON file.
 
 ### `sstr connect`
 

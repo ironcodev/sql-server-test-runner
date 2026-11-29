@@ -7,15 +7,11 @@ import { createInterface } from "readline/promises";
 import { loadConfig, validateConfig, mergeCliOverrides } from "./config.js";
 import { run } from "./runner.js";
 import { discoverTestFiles } from "./discover.js";
-import {
-  checkConnection,
-  databaseExists,
-  dropDatabase,
-  listSstrDatabases,
-} from "./database.js";
+import { checkConnection, databaseExists, dropDatabase, listSstrDatabases } from "./database.js";
 import { runSqlcmd, buildConnectionArgs } from "./sqlcmd.js";
 import { loadSstrEnv } from "./env.js";
 import { readTextFile } from "./file-utils.js";
+import { deepMerge, hasPath } from "./util.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -30,9 +26,7 @@ function getName(version) {
 
 function printBanner(version) {
   console.log(getName(version));
-  console.log(
-    "  A test runner for unit testing SQL Server databases, powered by sqlcmd.",
-  );
+  console.log("  A test runner for unit testing SQL Server databases, powered by sqlcmd.");
   console.log("");
   console.log('Run "sstr run" to execute tests, or "sstr --help" for usage.');
 }
@@ -56,8 +50,10 @@ Commands:
                                 directory. Fails if the file already exists.
   list                          List discovered test files and exit without
                                 connecting to the database.
-  config                        Print the final merged config and exit.
-                                WARNING: may contain credentials.
+  config [full]                 Print the merged config and exit. With "full",
+                                every effective key is printed; keys filled in
+                                by built-in defaults are dimmed. WARNING: may
+                                contain credentials.
   connect                       Check that the database connection succeeds
                                 and print basic server info. Does not create,
                                 backup, restore, or drop anything.
@@ -124,7 +120,10 @@ Examples:
   sstr init
   sstr list
   sstr list --env development
+  sstr config
+  sstr config full
   sstr config --env development
+  sstr config full --env development
   sstr connect
   sstr connect --env ci --detailed-report
   sstr clean --dry-run
@@ -169,9 +168,7 @@ async function fileExists(path) {
 
 async function confirm(question) {
   if (!process.stdin.isTTY) {
-    throw new Error(
-      'Refusing to prompt without a TTY. Use "--yes" to proceed non-interactively.',
-    );
+    throw new Error('Refusing to prompt without a TTY. Use "--yes" to proceed non-interactively.');
   }
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
@@ -187,12 +184,7 @@ async function confirm(question) {
 // ============================================================
 
 async function prepareContext(opts) {
-  const colorEnabled =
-    opts.color === true
-      ? true
-      : opts.color === false
-        ? false
-        : Boolean(process.stdout.isTTY);
+  const colorEnabled = opts.color === true ? true : opts.color === false ? false : Boolean(process.stdout.isTTY);
 
   let cfg = await loadConfig(opts.cwd, opts.env, {
     configPath: opts.configPath,
@@ -329,48 +321,44 @@ export async function cmdHelp(opts) {
     return;
   }
 
-  throw new Error(
-    `Unknown help topic: ${topic}. ${GENERAL_HELP_TOPICS.trim()}`,
-  );
+  throw new Error(`Unknown help topic: ${topic}. ${GENERAL_HELP_TOPICS.trim()}`);
 }
 
-const DEFAULT_CONFIG_JSON = `{
-  "connection": {
-    "server": "localhost",
-    "username": "",
-    "password": "",
-    "trustedConnection": true,
-    "encrypt": false,
-    "trustServerCertificate": true
+const DEFAULT_CONFIG = {
+  connection: {
+    server: "localhost",
+    username: "",
+    password: "",
+    trustedConnection: true,
+    encrypt: false,
+    trustServerCertificate: true,
   },
-  "loginTimeout": 15,
-  "queryTimeout": 180,
-  "testDb": "sstr_testdb",
-  "backupPath": "",
-  "cleanupBackup": false,
-  "testRegex": "^tests/.*\\.(test|spec)\\.sql$",
-  "testMatch": "^test_",
-  "testSchema": "sstr",
-  "assertSchema": "Assert",
-  "defaultTestOptions": {},
-  "scripts": {
-    "warmUp": "",
-    "coolDown": "",
-    "preScript": "",
-    "postScript": ""
+  loginTimeout: 15,
+  queryTimeout: 180,
+  testDb: "sstr_testdb",
+  backupPath: "",
+  cleanupBackup: false,
+  testRegex: "^tests/.*\\.(test|spec)\\.sql$",
+  testMatch: "^test_",
+  testSchema: "sstr",
+  assertSchema: "Assert",
+  defaultTestOptions: {},
+  scripts: {
+    warmUp: "",
+    coolDown: "",
+    preScript: "",
+    postScript: "",
   },
-  "sqlCmdOptions": {
-    "enableQuotedIdentifiers": true
-  }
-}
-`;
+  sqlCmdOptions: {
+    enableQuotedIdentifiers: true,
+  },
+};
+const DEFAULT_CONFIG_JSON = JSON.stringify(DEFAULT_CONFIG, null, 2) + "\n";
 
 export async function cmdInit(opts) {
   const target = join(opts.cwd, "sstr.config.json");
   if (await fileExists(target)) {
-    throw new Error(
-      `"sstr.config.json" already exists in "${opts.cwd}". Aborting.`,
-    );
+    throw new Error(`"sstr.config.json" already exists in "${opts.cwd}". Aborting.`);
   }
   await writeFile(target, DEFAULT_CONFIG_JSON, "utf-8");
   console.log(`Created "${target}".`);
@@ -378,13 +366,10 @@ export async function cmdInit(opts) {
 
 export async function cmdConnect(opts) {
   if (opts.reportType !== "console") {
-    throw new Error(
-      `"connect" only supports --report-type console (got "${opts.reportType}").`,
-    );
+    throw new Error(`"connect" only supports --report-type console (got "${opts.reportType}").`);
   }
   if (opts.bail) throw new Error('"--bail" is only supported by "sstr run".');
-  if (opts.keepDb)
-    throw new Error('"--keep-db" is only supported by "sstr run".');
+  if (opts.keepDb) throw new Error('"--keep-db" is only supported by "sstr run".');
 
   const { cfg } = await prepareContext(opts);
 
@@ -400,15 +385,7 @@ export async function cmdConnect(opts) {
   let defaultDb = null;
   try {
     const args = buildConnectionArgs(cfg, { database: "master" });
-    args.push(
-      "-h",
-      "-1",
-      "-W",
-      "-s",
-      "|",
-      "-Q",
-      "set nocount on; select @@version as v, db_name() as d;",
-    );
+    args.push("-h", "-1", "-W", "-s", "|", "-Q", "set nocount on; select @@version as v, db_name() as d;");
     const _runSqlcmd = cfg.runSqlcmd || runSqlcmd;
     const res = await _runSqlcmd(args, {
       debug: opts.detailed,
@@ -438,6 +415,58 @@ export async function cmdConfig(opts) {
   console.log(JSON.stringify(cfg, null, 2));
 }
 
+export async function cmdConfigFull(opts) {
+  const { cfg: userCfg } = await prepareContext(opts);
+
+  delete userCfg.runSqlcmd;
+  // Apply the same CLI overrides that prepareContext applied.
+  const userCfgWithCli = mergeCliOverrides(userCfg, {
+    testRegex: opts.testRegex,
+    queryTimeout: opts.queryTimeout,
+  });
+
+  const merged = deepMerge(structuredClone(DEFAULT_CONFIG), userCfgWithCli);
+
+  const useColor = Boolean(process.stdout.isTTY) && opts.color !== false;
+
+  if (!useColor) {
+    console.log(JSON.stringify(merged, null, 2));
+    return;
+  }
+
+  const c = useColor ? (code, s) => `\x1b[${code}m${s}\x1b[0m` : (_, s) => s;
+
+  const lines = [];
+  const isFromUser = (path) => hasPath(userCfgWithCli, path);
+
+  function walk(node, path, indent) {
+    const isObj = node && typeof node === "object" && !Array.isArray(node);
+    if (isObj) {
+      lines.push(`${indent}"${path[path.length - 1]}": {`);
+      for (const key of Object.keys(node).sort()) {
+        walk(node[key], [...path, key], indent + "  ");
+      }
+      lines.push(`${indent}},`);
+      return;
+    }
+    const value = JSON.stringify(node);
+    const fromUser = isFromUser(path);
+    const text = `${indent}"${path[path.length - 1]}": ${value}`;
+    lines.push(fromUser ? text : c("90", text)); // 90 = bright black (gray)
+  }
+
+  // Print top-level keys in sorted order.
+  const topKeys = Object.keys(merged).sort();
+  for (const key of topKeys) {
+    walk(merged[key], [key], "  ");
+  }
+
+  // Wrap in { ... } manually to keep the coloring.
+  console.log("{");
+  for (const line of lines) console.log(line);
+  console.log("}");
+}
+
 export async function cmdList(opts) {
   const { cfg } = await prepareContext(opts);
   const files = await discoverTestFiles(opts.cwd, cfg.testRegex);
@@ -450,13 +479,10 @@ export async function cmdList(opts) {
 
 export async function cmdClean(opts) {
   if (opts.reportType !== "console") {
-    throw new Error(
-      `"clean" only supports --report-type console (got "${opts.reportType}").`,
-    );
+    throw new Error(`"clean" only supports --report-type console (got "${opts.reportType}").`);
   }
   if (opts.bail) throw new Error('"--bail" is only supported by "sstr run".');
-  if (opts.keepDb)
-    throw new Error('"--keep-db" is only supported by "sstr run".');
+  if (opts.keepDb) throw new Error('"--keep-db" is only supported by "sstr run".');
 
   const { cfg } = await prepareContext(opts);
 
@@ -480,10 +506,7 @@ export async function cmdClean(opts) {
     try {
       const entries = await readdir(backupPath, { withFileTypes: true });
       for (const e of entries) {
-        const isSstrBackup =
-          e.isFile() &&
-          e.name.startsWith("sstr_") &&
-          e.name.toLowerCase().endsWith(".bak");
+        const isSstrBackup = e.isFile() && e.name.startsWith("sstr_") && e.name.toLowerCase().endsWith(".bak");
 
         if (isSstrBackup) {
           backupFiles.push(join(backupPath, e.name));
@@ -529,9 +552,7 @@ export async function cmdClean(opts) {
 
   if (!opts.yes) {
     console.log("");
-    const ok = await confirm(
-      "Proceed with cleanup? This cannot be undone. [y/N] ",
-    );
+    const ok = await confirm("Proceed with cleanup? This cannot be undone. [y/N] ");
     if (!ok) {
       console.log("Aborted.");
       return;
@@ -561,9 +582,7 @@ export async function cmdClean(opts) {
   }
 
   console.log("");
-  console.log(
-    `Done. Dropped ${droppedCount} database(s), removed ${deletedCount} file(s).`,
-  );
+  console.log(`Done. Dropped ${droppedCount} database(s), removed ${deletedCount} file(s).`);
 }
 
 export async function cmdRun(opts) {
@@ -588,16 +607,7 @@ export async function cmdRun(opts) {
 // Argument parsing
 // ============================================================
 
-const ALLOWED_COMMANDS = [
-  "init",
-  "run",
-  "list",
-  "config",
-  "connect",
-  "clean",
-  "options",
-  "help",
-];
+const ALLOWED_COMMANDS = ["init", "run", "list", "config", "connect", "clean", "options", "help"];
 
 function parseCliArgs(argv) {
   const opts = {
@@ -624,9 +634,11 @@ function parseCliArgs(argv) {
   if (args[0] && !args[0].startsWith("-")) {
     opts.command = args.shift();
     if (!ALLOWED_COMMANDS.includes(opts.command)) {
-      throw new Error(
-        `Unknown command: ${opts.command}. Allowed: ${ALLOWED_COMMANDS.join(", ")}.`,
-      );
+      throw new Error(`Unknown command: ${opts.command}. Allowed: ${ALLOWED_COMMANDS.join(", ")}.`);
+    }
+    if (opts.command === "config" && args[0] === "full") {
+      opts.configFull = true;
+      args.shift();
     }
     // "help" takes an optional topic argument.
     if (opts.command === "help" && args[0] && !args[0].startsWith("-")) {
@@ -681,9 +693,7 @@ function parseCliArgs(argv) {
       const v = args.shift();
       if (!v) throw new Error("Missing value for --report-type.");
       if (!["console", "json", "junit"].includes(v)) {
-        throw new Error(
-          `Invalid --report-type "${v}". Allowed: console, json, junit.`,
-        );
+        throw new Error(`Invalid --report-type "${v}". Allowed: console, json, junit.`);
       }
       opts.reportType = v;
       continue;
@@ -700,8 +710,7 @@ function parseCliArgs(argv) {
       const v = args.shift();
       if (!v) throw new Error("Missing value for --query-timeout.");
       const n = Number(v);
-      if (!Number.isFinite(n) || n < 0)
-        throw new Error("--query-timeout must be a non-negative number.");
+      if (!Number.isFinite(n) || n < 0) throw new Error("--query-timeout must be a non-negative number.");
       opts.queryTimeout = n;
       continue;
     }
@@ -757,9 +766,7 @@ export async function runCLI(argv) {
   await loadSstrEnv(opts.cwd);
 
   if (opts.command == null) {
-    const flags = argv
-      .filter((a) => !a.startsWith("-") || a.startsWith("--"))
-      .join(" ");
+    const flags = argv.filter((a) => !a.startsWith("-") || a.startsWith("--")).join(" ");
     const hint = flags ? `sstr run ${flags}` : "sstr run";
     throw new Error(
       `Missing command. Allowed commands: ${ALLOWED_COMMANDS.join(", ")}. ` +
@@ -773,7 +780,7 @@ export async function runCLI(argv) {
     case "connect":
       return cmdConnect(opts);
     case "config":
-      return cmdConfig(opts);
+      return opts.configFull ? cmdConfigFull(opts) : cmdConfig(opts);
     case "list":
       return cmdList(opts);
     case "clean":
