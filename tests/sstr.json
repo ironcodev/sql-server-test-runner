@@ -1,94 +1,94 @@
 {
   "files": {
     "BinaryEquals": {
-      "skip": true
+      "skip": false
     },
     "BinaryNotEquals": {
-      "skip": true
+      "skip": false
     },
     "CollateEquals": {
-      "skip": true
+      "skip": false
     },
     "CollateMaxEquals": {
-      "skip": true
+      "skip": false
     },
     "CollateMaxNotEquals": {
-      "skip": true
+      "skip": false
     },
     "CollateNotEquals": {
-      "skip": true
+      "skip": false
     },
     "Equals": {
-      "skip": true
+      "skip": false
     },
     "EqualsOrdinal": {
-      "skip": true
+      "skip": false
     },
     "MaxEquals": {
-      "skip": true
+      "skip": false
     },
     "MaxEqualsOrdinal": {
-      "skip": true
+      "skip": false
     },
     "MaxNotEquals": {
-      "skip": true
+      "skip": false
     },
     "MaxNotEqualsOrdinal": {
-      "skip": true
+      "skip": false
     },
     "NotEquals": {
-      "skip": true
+      "skip": false
     },
     "NotEqualsOrdinal": {
-      "skip": true
+      "skip": false
     },
     "IsEmpty": {
-      "skip": true
+      "skip": false
     },
     "IsNullOrEmpty": {
-      "skip": true
+      "skip": false
     },
     "IsMaxEmpty": {
-      "skip": true
+      "skip": false
     },
     "IsMaxNullOrEmpty": {
-      "skip": true
+      "skip": false
     },
     "IsFalse": {
-      "skip": true
+      "skip": false
     },
     "IsNotNull": {
-      "skip": true
+      "skip": false
     },
     "IsNull": {
-      "skip": true
+      "skip": false
     },
     "IsNumeric": {
-      "skip": true
+      "skip": false
     },
     "IsMaxNumeric": {
       "skip": false
     },
     "IsTrue": {
-      "skip": true
+      "skip": false
     },
     "IsBetween": {
-      "skip": true
+      "skip": false
     },
     "IsGT": {
-      "skip": true
+      "skip": false
     },
     "IsGTE": {
-      "skip": true
+      "skip": false
     },
     "IsLT": {
-      "skip": true
+      "skip": false
     },
     "IsLTE": {
-      "skip": true
+      "skip": false
     },
     "NotBetween": {
-      "skip": true
+      "skip": false
     }
   }
 }

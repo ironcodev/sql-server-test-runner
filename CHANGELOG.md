@@ -71,6 +71,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `column_default` instead of `column_default.test`.
 - `IsEmpty` now passes when the value is `NULL` or, after trimming, an empty
   string. Previously it failed on `NULL`.
+- Internal assertion helpers (`_quote`, `_collate_equals`, `_raise_if_required`,
+  `_drop_helpers`) moved from `$(AssertSchema)` to `sstr`, where they are
+  excluded from test discovery by the underscore-prefix rule. `Assert` now
+  contains only user-facing procedures (assertions, config, debugging) and the
+  two user-defined types `label` and `assert_message`.
   
 ## [2.2.1] - 2026-11-22
 
