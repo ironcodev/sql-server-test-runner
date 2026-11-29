@@ -187,11 +187,14 @@ export async function run(
     keepDb = false,
     detailed = false,
     useTransaction = true,
+    filter = null,
+    fileFilter = null,
   } = {},
 ) {
   const startedAt = new Date();
   const startMs = nowMs();
 
+  const filterRegex = filter ? new RegExp(filter, "i") : null;
   const assertSchema = cfg.assertSchema || DEFAULT_ASSERT_SCHEMA;
   const testMatch = new RegExp(cfg.testMatch || DEFAULT_TEST_MATCH, "i");
   const testSchemaExclude = new RegExp(cfg.testSchemaExclude || DEFAULT_TEST_SCHEMA_EXCLUDE, "i");
@@ -294,7 +297,12 @@ export async function run(
     }
     progressLogger.log("Assertion procedures created.");
 
-    const files = await discoverTestFiles(cwd, cfg.testRegex);
+    let files = await discoverTestFiles(cwd, cfg.testRegex);
+
+    const fileFilterRegex = fileFilter ? new RegExp(fileFilter, "i") : null;
+    if (fileFilterRegex) {
+      files = files.filter((f) => fileFilterRegex.test(f.replace(/\\/g, "/")));
+    }
     reporter.setFiles(files);
     progressLogger.log(`Found ${files.length} test script file(s).`);
 
@@ -363,14 +371,14 @@ export async function run(
           ? { value: scripts.postScript, onMissing: "error" }
           : null;
 
-      // Skip the whole file if requested at the file level.
-      if (toBool(fileLevelOptions.skip, false)) {
-        initLogger.log(`\n  ${c("cyan", count)}. ${filename} ${c("yellow", "(skipped)")}`);
+      const explicitlyRequested = Boolean(filterRegex || fileFilterRegex);
+
+      if (!explicitlyRequested && toBool(fileLevelOptions.skip, false)) {
+        initLogger.log(`  - ${file}  (skipped)`);
         continue;
       }
 
       const prefix = `\n  ${c("cyan", count)}. ${filename}\n`;
-      initLogger.write(prefix);
 
       if (preSrc && preSrc.value != null) {
         await runScriptsOnDb(cfg, targetDb, expandAll(preSrc.value, file), {
@@ -392,6 +400,8 @@ export async function run(
       let total = 0;
 
       if (res.code !== 0) {
+        initLogger.write(prefix);
+
         reporter.addResult({
           file,
           procedure: "(entire script)",
@@ -407,20 +417,29 @@ export async function run(
         const testProcs = newOnes.filter((full) =>
           isTestProcedure(full, { assertSchema, testSchemas, testMatch, testSchemaMatch, testSchemaExclude }),
         );
+        const filteredProcs = filterRegex ? testProcs.filter((full) => filterRegex.test(full)) : testProcs;
 
-        total = testProcs.length;
+        if (filterRegex && filteredProcs.length === 0) {
+          continue;
+        }
+
+        initLogger.write(prefix);
+
+        total = filteredProcs.length;
 
         const showProgress = reportType === "console" && total > 0;
 
         let done = 0;
 
-        for (const full of testProcs) {
+        for (const full of filteredProcs) {
           const bareName = full.split(".").pop().toLowerCase();
           const testOpts = optionsBundle.tests.get(bareName) || {};
 
+          const fileOptionsForResolve = explicitlyRequested ? { ...fileLevelOptions, skip: false } : fileLevelOptions;
+
           const effective = resolveOptions({
             configDefaults,
-            fileOptions: fileLevelOptions,
+            fileOptions: fileOptionsForResolve,
             testOptions: testOpts,
             cliOverrides,
           });
@@ -428,10 +447,12 @@ export async function run(
           const useTran = toBool(effective.transaction, true);
           const logExec = toBool(effective.logExecution, false);
           const skipTest = toBool(effective.skip, false);
+          const matchesFilter = filterRegex ? filterRegex.test(full) : false;
+          const effectiveSkip = skipTest && !matchesFilter;
           const expectedThrow = normalizeThrows(effective.throws);
           const testTimeout = effective.timeout != null ? Number(effective.timeout) : null;
 
-          if (skipTest) {
+          if (effectiveSkip) {
             reporter.addResult({
               file,
               procedure: full,
@@ -565,8 +586,12 @@ export async function run(
         summary = `     ( tests: ${fileResults.length}, pass: ${pass}, fail: ${fail}${skipped ? `, skipped: ${skipped}` : ""} )`;
       }
 
+      const fileHasMatches = fileResults.length > 0 || (filterRegex && fail > 0);
       const cr = reportType === "console" ? "\r" : "";
-      initLogger.log(`${cr}${summary} [${badge}]`);
+
+      if (fileHasMatches) {
+        initLogger.log(`${cr}${summary} [${badge}]`);
+      }
     }
 
     if (!bailed && scripts.coolDown) {

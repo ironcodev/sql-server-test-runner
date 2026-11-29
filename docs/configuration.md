@@ -190,6 +190,8 @@ files: `transaction`, `logExecution`, `skip`, `timeout`, `preScript`,
 `postScript`, `throws`, and `sessionOptions`. See
 [Writing Tests](https://github.com/ironcodev/sql-server-test-runner/blob/main/docs/writing-tests.md) for the full reference.
 
+A file-level `skip: true` is ignored when `sstr run --filter` is used.
+
 ### Per-SP options (`tests/sum.test.json`)
 
 The JSON file next to a test file contains **only per-SP settings**. It is a

@@ -103,6 +103,12 @@ Config and directory (all commands except init):
 
 Test selection (run, list):
   -tr, --test-regex <regex>     Override "testRegex" from the config.
+  -F, --file <regex>            Run only test files whose relative path matches
+                                the regex. Case-insensitive. Composes with
+                                --filter and --test-regex.
+  -f, --filter <regex>          Run only test procedures whose fully qualified
+                                name (schema.procedure) matches the regex.
+                                Case-insensitive. Composes with --file.
 
 Output (run, connect):
   --color / --no-color          Force colored output on or off.
@@ -137,6 +143,9 @@ Examples:
   sstr
   sstr run
   sstr run --env development
+  sstr run --file "column_api"
+  sstr run --filter "create_column"
+  sstr run --file "tests/functions/" --filter "nullable"
   sstr init
   sstr list
   sstr list active
@@ -639,7 +648,7 @@ export async function cmdClean(opts) {
       return;
     }
   }
-  
+
   console.log("");
 
   let droppedCount = 0;
@@ -1130,6 +1139,8 @@ export async function cmdRun(opts) {
     keepDb: opts.keepDb,
     detailed: opts.detailed,
     useTransaction: opts.useTransaction,
+    filter: opts.filter,
+    fileFilter: opts.file
   });
 
   if (reporter.hasFailures) {
@@ -1181,6 +1192,8 @@ function parseCliArgs(argv) {
     db: null,
     force: false,
     all: false,
+    filter: null,
+    file: null
   };
 
   const args = [...argv];
@@ -1346,6 +1359,18 @@ function parseCliArgs(argv) {
     }
     if (a === "--all") {
       opts.all = true;
+      continue;
+    }
+    if (a === "-f" || a === "--filter") {
+      const v = args.shift();
+      if (!v) throw new Error("Missing value for --filter.");
+      opts.filter = v;
+      continue;
+    }
+    if (a === "-F" || a === "--file") {
+      const v = args.shift();
+      if (!v) throw new Error("Missing value for --file.");
+      opts.file = v;
       continue;
     }
     throw new Error(`Unknown argument: ${a}`);

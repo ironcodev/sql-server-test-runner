@@ -46,6 +46,32 @@ sstr run --env development
 sstr run --report-type junit --no-color --bail > report.xml
 ```
 
+`--file <regex>` narrows which test files are discovered, by matching against
+each file's relative path (forward-slash normalized, case-insensitive). It
+runs before any file is executed, so non-matching files cost nothing.
+
+`--filter <regex>` narrows which test procedures run, by matching against
+`schema.procedure` after each file's DDL executes. The file still runs (its
+procedures must be created to be discovered), but only matching procedures
+are executed.
+
+The two compose: `--file` selects files, `--filter` selects procedures within
+those files.
+
+```bash
+sstr run --file "column_api"
+sstr run --file "tests/functions/" --filter "nullable"
+sstr run --test-regex "tests/procedures/.*" --file "create_column"
+```
+
+`--file` and `--filter` both override the file-level `skip` in
+`tests/sstr.json`: a file the user asked for explicitly is not skipped.
+Per-SP `skip` in `tests/<name>.test.json` still applies.
+
+`--test-regex` replaces the discovery regex. `--file` is an additional filter
+applied after discovery. Use `--test-regex` when you want to change what counts
+as a test file; use `--file` when you want to narrow an existing set.
+
 ### `sstr init`
 
 Creates a starter `sstr.config.json` in the current directory. Fails if the file already exists.
@@ -444,6 +470,7 @@ Skips the interactive confirmation prompt. Required when `stdin` is not a TTY. A
 | `-e, --env` | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `-d, --cwd` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `-tr, --test-regex` | ✓ | — | ✓ | — | — | — | — |
+| `-f, --filter` | ✓ | — | — | — | — | — |
 | `--color` / `--no-color` | ✓ | — | — | — | ✓ | ✓ | — |
 | `-rt, --report-type` | ✓ | — | — | — | ✓ (console only) | ✓ (console only) | ✓ (console only) |
 | `-b, --bail` | ✓ | — | — | — | — | — | — |

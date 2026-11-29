@@ -50,6 +50,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   names end with `_warmup`, `_setup`, `_teardown`, `_cooldown`, or `_internal`.
   Intended for `coolDown` scripts. Excluded from test discovery, like the
   assertion procedures.
+- `sstr run --file <regex>` — run only test files whose relative path matches
+  the regex. Runs before any file executes, so non-matching files cost nothing.
+  Composes with `--filter`.
+- `--file` overrides the file-level `skip` from `tests/sstr.json`, matching
+  the existing behavior of `--filter`. Per-SP `skip` still applies.
+- `sstr run --filter <regex>` — run only test procedures whose fully
+  qualified name (`schema.procedure`) matches the regex. Composes with
+  `--test-regex`.
+- `--filter` overrides both the file-level `skip` and the per-SP `skip` for
+  procedures that match the filter, so an explicitly requested test is always
+  runnable. The `_` exclusion in `testSchema` and the `assertSchema`
+  exclusion are not overridden.
   
 ### Fixed
 
