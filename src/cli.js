@@ -66,6 +66,10 @@ Commands:
                                 --keep-backups, and --yes.
   options                       Print a sample per-test options JSON file
                                 (for redirect: sstr options > tests/x.json).
+  server info                   Print server name, version, edition, collation,
+                                and other properties. Read-only.
+  server paths                  Print the server's default data, log, and
+                                backup paths. Read-only.
   help [topic]                  Print help. With no topic, print the general
                                 help. Use "sstr help options" for the
                                 per-test options reference.
@@ -140,6 +144,9 @@ Examples:
   sstr run --config ./configs/sstr.ci.json --env ci --query-timeout 120
   sstr run --detailed-report --keep-db --no-color 2> sstr.trace.log
   sstr options > tests/my_test.json
+  sstr server info
+  sstr server paths
+  sstr server info --env ci --detailed-report
   sstr help options
 
 Exit codes:
@@ -638,6 +645,141 @@ export async function cmdClean(opts) {
   console.log(`Done. Dropped ${droppedCount} database(s), removed ${deletedCount} file(s).`);
 }
 
+export async function cmdServerPaths(opts) {
+  rejectNonConsoleReport(opts, "server paths");
+
+  const { cfg } = await prepareContext(opts);
+  const args = buildConnectionArgs(cfg, { database: "master" });
+  args.push(
+    "-h",
+    "-1",
+    "-W",
+    "-s",
+    "|",
+    "-Q",
+    "set nocount on; select " +
+      "isnull(cast(serverproperty('InstanceDefaultDataPath')   as nvarchar(4000)), ''), " +
+      "isnull(cast(serverproperty('InstanceDefaultLogPath')    as nvarchar(4000)), ''), " +
+      "isnull(cast(serverproperty('InstanceDefaultBackupPath') as nvarchar(4000)), '');",
+  );
+
+  const _runSqlcmd = cfg.runSqlcmd || runSqlcmd;
+  const res = await _runSqlcmd(args, { debug: opts.detailed, label: "serverPaths" });
+  if (res.code !== 0) {
+    throw new Error(`Failed to query server paths:\n${(res.stderr || res.stdout || "").trim()}`);
+  }
+
+  const line = res.stdout.trim().split(/\r?\n/)[0] || "";
+  const [dataPath, logPath, backupPath] = line.split("|").map((s) => s.trim());
+  const show = (v) => (v && v.toUpperCase() !== "NULL" ? v : "(not configured)");
+
+  console.log(`data:     ${show(dataPath)}`);
+  console.log(`log:      ${show(logPath)}`);
+  console.log(`backup:   ${show(backupPath)}`);
+}
+
+export async function cmdServerInfo(opts) {
+  rejectNonConsoleReport(opts, "server info");
+
+  const { cfg } = await prepareContext(opts);
+
+  // Single round trip: everything as one |-separated row.
+  const args = buildConnectionArgs(cfg, { database: "master" });
+  args.push(
+    "-h",
+    "-1",
+    "-W",
+    "-s",
+    "|",
+    "-Q",
+    [
+      "set nocount on;",
+      "select",
+      "  isnull(cast(serverproperty('ServerName')            as nvarchar(4000)), ''),", // 1
+      "  isnull(cast(serverproperty('MachineName')           as nvarchar(4000)), ''),", // 2
+      "  isnull(cast(serverproperty('InstanceName')          as nvarchar(4000)), ''),", // 3
+      "  isnull(cast(serverproperty('ProductVersion')        as nvarchar(4000)), ''),", // 4
+      "  isnull(cast(serverproperty('ProductLevel')          as nvarchar(4000)), ''),", // 5
+      "  isnull(cast(serverproperty('Edition')               as nvarchar(4000)), ''),", // 6
+      "  isnull(cast(serverproperty('EngineEdition')         as nvarchar(4000)), ''),", // 7
+      "  isnull(cast(serverproperty('Collation')             as nvarchar(4000)), ''),", // 8
+      "  isnull(cast(serverproperty('IsIntegratedSecurityOnly') as nvarchar(4000)), ''),", // 9
+      "  isnull(cast(serverproperty('IsClustered')           as nvarchar(4000)), ''),", // 10
+      "  isnull(cast(serverproperty('IsHadrEnabled')         as nvarchar(4000)), ''),", // 11
+      "  isnull(cast(serverproperty('IsFullTextInstalled')   as nvarchar(4000)), ''),", // 12
+      "  isnull(cast(serverproperty('LCID')                  as nvarchar(4000)), ''),", // 13
+      "  isnull(cast(serverproperty('SqlCharSetName')        as nvarchar(4000)), ''),", // 14
+      "  isnull(cast(serverproperty('SqlSortOrderName')      as nvarchar(4000)), '');", // 15
+    ].join(" "),
+  );
+
+  const _runSqlcmd = cfg.runSqlcmd || runSqlcmd;
+  const res = await _runSqlcmd(args, { debug: opts.detailed, label: "serverInfo" });
+  if (res.code !== 0) {
+    throw new Error(`Failed to query server info:\n${(res.stderr || res.stdout || "").trim()}`);
+  }
+
+  const line = res.stdout.trim().split(/\r?\n/)[0] || "";
+  const cols = line.split("|").map((s) => s.trim());
+
+  const [
+    serverName,
+    machineName,
+    instanceName,
+    productVersion,
+    productLevel,
+    edition,
+    engineEdition,
+    collation,
+    integratedSecurity,
+    clustered,
+    hadr,
+    fullText,
+    lcid,
+    charset,
+    sortOrder,
+  ] = cols;
+
+  const show = (v) => (v && v.toUpperCase() !== "NULL" ? v : "(unknown)");
+  const yesNo = (v) => (v === "1" ? "yes" : v === "0" ? "no" : show(v));
+
+  // Engine edition codes (documented by Microsoft).
+  const engineMap = {
+    1: "Personal / Desktop Engine",
+    2: "Standard",
+    3: "Enterprise",
+    4: "Express",
+    5: "Azure SQL Database",
+    6: "Azure Synapse Analytics",
+    8: "Azure SQL Managed Instance",
+    9: "Azure SQL Edge",
+    11: "Azure Synapse Analytics (serverless)",
+  };
+
+  // Connect string hint: trust the config, not the server.
+  const connectHost = cfg.connection?.server || "(unknown)";
+  const trusted = cfg.connection?.trustedConnection === true;
+  const db = cfg.testDb || "sstr_testdb";
+
+  console.log(`server:           ${show(serverName)}`);
+  console.log(`host (config):    ${connectHost}`);
+  console.log(`machine:          ${show(machineName)}`);
+  console.log(`instance:         ${instanceName ? show(instanceName) : "(default)"}`);
+  console.log(`version:          ${show(productVersion)} (${show(productLevel)})`);
+  console.log(`edition:          ${show(edition)}`);
+  console.log(
+    `engine edition:   ${show(engineEdition)}${engineMap[engineEdition] ? ` (${engineMap[engineEdition]})` : ""}`,
+  );
+  console.log(`collation:        ${show(collation)}`);
+  console.log(`LCID:             ${show(lcid)} (${show(charset)}, ${show(sortOrder)})`);
+  console.log(`auth (config):    ${trusted ? "Windows (trusted)" : "SQL login"}`);
+  console.log(`integrated-only:  ${yesNo(integratedSecurity)}`);
+  console.log(`clustered:        ${yesNo(clustered)}`);
+  console.log(`hadr enabled:     ${yesNo(hadr)}`);
+  console.log(`full-text:        ${yesNo(fullText)}`);
+  console.log(`test database:    ${db}`);
+}
+
 export async function cmdRun(opts) {
   const { cfg, colorEnabled } = await prepareContext(opts);
 
@@ -656,11 +798,23 @@ export async function cmdRun(opts) {
   }
 }
 
+function rejectNonConsoleReport(opts, cmd) {
+  if (opts.reportType !== "console") {
+    throw new Error(`"${cmd}" only supports --report-type console (got "${opts.reportType}").`);
+  }
+  if (opts.bail) {
+    throw new Error(`"--bail" is only supported by "sstr run".`);
+  }
+  if (opts.keepDb) {
+    throw new Error(`"--keep-db" is only supported by "sstr run".`);
+  }
+}
+
 // ============================================================
 // Argument parsing
 // ============================================================
 
-const ALLOWED_COMMANDS = ["init", "run", "list", "config", "connect", "clean", "options", "help"];
+const ALLOWED_COMMANDS = ["init", "run", "list", "config", "connect", "clean", "options", "server", "help"];
 
 function parseCliArgs(argv) {
   const opts = {
@@ -707,6 +861,18 @@ function parseCliArgs(argv) {
       } else {
         throw new Error(`Unknown list sub-command: ${sub}. Allowed: active, skipped, all.`);
       }
+    }
+
+    if (opts.command === "server") {
+      const sub = args[0];
+      if (!sub || sub.startsWith("-")) {
+        throw new Error(`Missing server sub-command. Allowed: info, paths.`);
+      }
+      if (sub !== "info" && sub !== "paths") {
+        throw new Error(`Unknown server sub-command: ${sub}. Allowed: info, paths.`);
+      }
+      opts.serverSub = sub;
+      args.shift();
     }
   }
 
@@ -855,6 +1021,8 @@ export async function runCLI(argv) {
       return cmdOptions(opts);
     case "help":
       return cmdHelp(opts);
+    case "server":
+      return opts.serverSub === "info" ? cmdServerInfo(opts) : cmdServerPaths(opts);
     default:
       throw new Error(`Unknown command: ${opts.command}`);
   }

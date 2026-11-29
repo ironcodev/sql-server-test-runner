@@ -119,6 +119,67 @@ Exit codes: `0` connection succeeded, `1` connection failed or config invalid.
 
 `connect` only supports `--report-type console`. `--bail` and `--keep-db` are rejected.
 
+### `sstr server info`
+
+Prints server identity and capability properties: server name, host (from your
+config), machine, instance, version, product level, edition, engine edition,
+collation, LCID, authentication mode, and flags for clustering, HADR, and
+full-text. Read-only.
+
+```bash
+sstr server info
+sstr server info --env ci --detailed-report
+```
+
+Sample output:
+
+```text
+server:           DESKTOP-TJRLNL8\I2K22
+host (config):    .\i2k22
+machine:          DESKTOP-TJRLNL8
+instance:         I2K22
+version:          16.0.1000.6 (RTM)
+edition:          Developer Edition (64-bit)
+engine edition:   3 (Enterprise)
+collation:        SQL_Latin1_General_CP1_CI_AS
+LCID:             1033 (1252, SQL_Latin1_General_CP1_CI_AS)
+auth (config):    Windows (trusted)
+integrated-only:  yes
+clustered:        no
+hadr enabled:     no
+full-text:        no
+test database:    sstr_testdb
+```
+
+`server info` only supports `--report-type console`.
+
+### `sstr server paths`
+
+Prints the SQL Server instance's default data, log, and backup paths, as
+reported by `SERVERPROPERTY('InstanceDefaultDataPath')`,
+`SERVERPROPERTY('InstanceDefaultLogPath')`, and
+`SERVERPROPERTY('InstanceDefaultBackupPath')`. These are the values `sstr`
+uses to resolve `backupPath` when it is empty in `sstr.config.json`.
+
+Read-only. Does not create, back up, restore, or drop anything.
+
+```bash
+sstr server paths
+sstr server paths --env development --detailed-report
+```
+
+Sample output:
+
+```text
+data:     C:\Program Files\Microsoft SQL Server\MSSQL16.MSSQLSERVER\MSSQL\DATA\
+log:      C:\Program Files\Microsoft SQL Server\MSSQL16.MSSQLSERVER\MSSQL\DATA\
+backup:   C:\Program Files\Microsoft SQL Server\MSSQL16.MSSQLSERVER\MSSQL\Backup\
+```
+
+A property that is not configured on the instance prints `(not configured)`.
+
+`server paths` only supports `--report-type console`.
+
 ### `sstr clean`
 
 Removes leftover artifacts from previous runs:
@@ -265,24 +326,24 @@ Skips the interactive confirmation prompt. Required when `stdin` is not a TTY. A
 
 ## Command–option matrix
 
-| Option | `run` | `init` | `list` | `config` | `connect` | `clean` |
-|---|:---:|:---:|:---:|:---:|:---:|:---:|
-| `-v, --version` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `-?, -h, --help` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `-c, --config` | ✓ | — | ✓ | ✓ | ✓ | ✓ |
-| `-e, --env` | ✓ | — | ✓ | ✓ | ✓ | ✓ |
-| `-d, --cwd` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `-tr, --test-regex` | ✓ | — | ✓ | — | — | — |
-| `--color` / `--no-color` | ✓ | — | — | — | ✓ | — |
-| `-rt, --report-type` | ✓ | — | — | — | ✓ (console only) | ✓ (console only) |
-| `-b, --bail` | ✓ | — | — | — | — | — |
-| `-kd, --keep-db` | ✓ | — | — | — | — | — |
-| `-qt, --query-timeout` | ✓ | — | — | — | ✓ | ✓ |
-| `-dr, --detailed-report` | ✓ | — | — | — | ✓ | ✓ |
-| `-nt, --no-transaction` | ✓ | — | — | — | — | — |
-| `--dry-run` | — | — | — | — | — | ✓ |
-| `--keep-backups` | — | — | — | — | — | ✓ |
-| `-y, --yes` | — | — | — | — | — | ✓ |
+| Option | `run` | `init` | `list` | `config` | `connect` | `server` | `clean` |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| `-v, --version` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `-?, -h, --help` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `-c, --config` | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `-e, --env` | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `-d, --cwd` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `-tr, --test-regex` | ✓ | — | ✓ | — | — | — | — |
+| `--color` / `--no-color` | ✓ | — | — | — | ✓ | ✓ | — |
+| `-rt, --report-type` | ✓ | — | — | — | ✓ (console only) | ✓ (console only) | ✓ (console only) |
+| `-b, --bail` | ✓ | — | — | — | — | — | — |
+| `-kd, --keep-db` | ✓ | — | — | — | — | — | — |
+| `-qt, --query-timeout` | ✓ | — | — | — | ✓ | ✓ | ✓ |
+| `-dr, --detailed-report` | ✓ | — | — | — | ✓ | ✓ | ✓ |
+| `-nt, --no-transaction` | ✓ | — | — | — | — | — | — |
+| `--dry-run` | — | — | — | — | — | — | ✓ |
+| `--keep-backups` | — | — | — | — | — | — | ✓ |
+| `-y, --yes` | — | — | — | — | — | — | ✓ |
 
 ## Exit codes
 

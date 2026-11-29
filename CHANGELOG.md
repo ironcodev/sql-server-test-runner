@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checks: `IsMaxEmpty`, `IsMaxNull`, `IsMaxNotNull`, `IsMaxNullOrEmpty`,
   `IsMaxNumeric`. The `IsMax*` family exists because `sql_variant` cannot hold
   `nvarchar(max)` values longer than 4000 characters.
+- `sstr server info` — prints server identity, version, edition, collation,
+  and capability flags. Read-only.
+- `sstr server paths` — prints the server's default data, log, and backup
+  paths. Useful for diagnosing backup/restore issues. Read-only.
   
 ### Fixed
 
