@@ -30,6 +30,18 @@ You can list multiple schemas, separated by commas:
 }
 ```
 
+Procedures whose names start with `_` are never treated as tests. This is how
+`sstr` stores its own helpers (for example `sstr._drop_helpers`). If you want
+to keep additional helper procedures in `testSchema`, set `testSchemaExclude`
+to a regex that matches them:
+
+```json
+{
+  "testSchema": "sstr",
+  "testSchemaExclude": "^_|^fixture_"
+}
+```
+
 Procedures in `assertSchema` (default `Assert`) are always excluded.
 
 ## No parameters

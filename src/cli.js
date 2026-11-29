@@ -379,6 +379,8 @@ const DEFAULT_CONFIG = {
   testRegex: "^tests/.*\\.(test|spec)\\.sql$",
   testMatch: "^test_",
   testSchema: "sstr",
+  testSchemaMatch: null,
+  testSchemaExclude: null,
   assertSchema: "Assert",
   defaultTestOptions: {},
   scripts: {

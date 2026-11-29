@@ -31,6 +31,7 @@ const __dirname = dirname(__filename);
 const DEFAULT_TEST_DB = "sstr_testdb";
 const DEFAULT_ASSERT_SCHEMA = "Assert";
 const DEFAULT_TEST_MATCH = "^test.*$";
+const DEFAULT_TEST_SCHEMA_EXCLUDE = "^_";
 
 function resolvePath(cwd, p) {
   if (!p) return null;
@@ -52,13 +53,7 @@ async function runScriptsOnDb(
   cfg,
   dbName,
   paths,
-  {
-    cwd = process.cwd(),
-    assertSchema,
-    debug,
-    label = "script",
-    onMissing = "error",
-  } = {},
+  { cwd = process.cwd(), assertSchema, debug, label = "script", onMissing = "error" } = {},
 ) {
   if (paths == null) return;
   const list = Array.isArray(paths) ? paths : [paths];
@@ -85,12 +80,7 @@ async function runScriptsOnDb(
   }
 }
 
-async function runScriptOnDb(
-  cfg,
-  dbName,
-  scriptPath,
-  { assertSchema, debug, testSuite, label } = {},
-) {
+async function runScriptOnDb(cfg, dbName, scriptPath, { assertSchema, debug, testSuite, label } = {}) {
   let scriptText;
   try {
     scriptText = await readTextFile(scriptPath);
@@ -104,10 +94,7 @@ async function runScriptOnDb(
   lines.push("");
   lines.push(scriptText);
 
-  const tmpFile = join(
-    tmpdir(),
-    `sstr_script_${Date.now()}_${Math.random().toString(36).slice(2)}.sql`,
-  );
+  const tmpFile = join(tmpdir(), `sstr_script_${Date.now()}_${Math.random().toString(36).slice(2)}.sql`);
   await writeFile(tmpFile, lines.join("\n"), "utf-8");
 
   try {
@@ -124,21 +111,13 @@ async function runScriptOnDb(
   }
 }
 
-async function runScriptTextOnDb(
-  cfg,
-  dbName,
-  scriptText,
-  { assertSchema, debug, label } = {},
-) {
+async function runScriptTextOnDb(cfg, dbName, scriptText, { assertSchema, debug, label } = {}) {
   const lines = [];
   if (assertSchema) lines.push(`:setvar AssertSchema "${assertSchema}"`);
   lines.push("");
   lines.push(scriptText);
 
-  const tmpFile = join(
-    tmpdir(),
-    `sstr_assert_${Date.now()}_${Math.random().toString(36).slice(2)}.sql`,
-  );
+  const tmpFile = join(tmpdir(), `sstr_assert_${Date.now()}_${Math.random().toString(36).slice(2)}.sql`);
   await writeFile(tmpFile, lines.join("\n"), "utf-8");
 
   try {
@@ -155,7 +134,7 @@ async function runScriptTextOnDb(
   }
 }
 
-function isTestProcedure(fullName, { assertSchema, testSchemas, testMatch }) {
+function isTestProcedure(fullName, { assertSchema, testSchemas, testMatch, testSchemaMatch, testSchemaExclude }) {
   const parts = fullName.split(".");
   const name = parts[parts.length - 1];
   const schema = parts.length > 1 ? parts.slice(0, -1).join(".") : "dbo";
@@ -163,9 +142,17 @@ function isTestProcedure(fullName, { assertSchema, testSchemas, testMatch }) {
   if (assertSchema && schema.toLowerCase() === assertSchema.toLowerCase()) {
     return false;
   }
+
   if (testSchemas && testSchemas.has(schema.toLowerCase())) {
+    // Hard-coded rule: underscore-prefixed names are never tests.
+    if (name.startsWith("_")) return false;
+    // User exclusion, on top of the hard-coded rule.
+    if (testSchemaExclude && testSchemaExclude.test(name)) return false;
+    // Optional allow-list.
+    if (testSchemaMatch) return testSchemaMatch.test(name);
     return true;
   }
+
   return testMatch.test(name);
 }
 
@@ -179,13 +166,7 @@ function expandPlaceholders(p, testFilePath) {
   const noTest = noExt.replace(/\.(test|spec)$/i, "");
   const dir = noTest.replace(/[\\/][^\\/]+$/, "");
   const base = noTest.replace(/^.*[\\/]/, "");
-  return p
-    .split("{test-file}")
-    .join(noTest)
-    .split("{test-path}")
-    .join(dir)
-    .split("{test-filename}")
-    .join(base);
+  return p.split("{test-file}").join(noTest).split("{test-path}").join(dir).split("{test-filename}").join(base);
 }
 
 function expandAll(paths, testFilePath) {
@@ -213,6 +194,8 @@ export async function run(
 
   const assertSchema = cfg.assertSchema || DEFAULT_ASSERT_SCHEMA;
   const testMatch = new RegExp(cfg.testMatch || DEFAULT_TEST_MATCH, "i");
+  const testSchemaExclude = new RegExp(cfg.testSchemaExclude || DEFAULT_TEST_SCHEMA_EXCLUDE, "i");
+  const testSchemaMatch = cfg.testSchemaMatch ? new RegExp(cfg.testSchemaMatch, "i") : null;
 
   const testSchemas = new Set(
     (cfg.testSchema || "")
@@ -272,9 +255,7 @@ export async function run(
       try {
         await dropDatabase(cfg, targetDb, { debug: false });
       } catch (e) {
-        console.error(
-          `Failed to drop test database "${targetDb}": ${e.message}`,
-        );
+        console.error(`Failed to drop test database "${targetDb}": ${e.message}`);
         console.error(`You may need to run "sstr clean" before the next run.`);
       }
     }
@@ -295,9 +276,7 @@ export async function run(
     }
     const rand = Math.floor(Math.random() * 1e6);
     targetDb = `${testDb}_sstr_${rand}`;
-    progressLogger.log(
-      `Backing up "${testDb}" and restoring as "${targetDb}"...`,
-    );
+    progressLogger.log(`Backing up "${testDb}" and restoring as "${targetDb}"...`);
     backupFile = await backupAndRestore(cfg, testDb, targetDb, { debug });
     progressLogger.log("Restore completed.");
   }
@@ -311,9 +290,7 @@ export async function run(
       label: "assertions",
     });
     if (assertRes.code !== 0) {
-      throw new Error(
-        `Failed to deploy assertion procedures:\n${assertRes.stderr || assertRes.stdout}`,
-      );
+      throw new Error(`Failed to deploy assertion procedures:\n${assertRes.stderr || assertRes.stdout}`);
     }
     progressLogger.log("Assertion procedures created.");
 
@@ -368,29 +345,19 @@ export async function run(
 
       // File-level options from tests/sstr.json.
       const fileLevelOptions = getFileOptions(projectOptions, file);
-      const preSrc = Object.prototype.hasOwnProperty.call(
-        fileLevelOptions,
-        "preScript",
-      )
+      const preSrc = Object.prototype.hasOwnProperty.call(fileLevelOptions, "preScript")
         ? {
             value: fileLevelOptions.preScript,
-            onMissing: fileLevelOptions.__preScriptFromTopLevel
-              ? "warn"
-              : "error",
+            onMissing: fileLevelOptions.__preScriptFromTopLevel ? "warn" : "error",
           }
         : scripts.preScript
           ? { value: scripts.preScript, onMissing: "error" }
           : null;
 
-      const postSrc = Object.prototype.hasOwnProperty.call(
-        fileLevelOptions,
-        "postScript",
-      )
+      const postSrc = Object.prototype.hasOwnProperty.call(fileLevelOptions, "postScript")
         ? {
             value: fileLevelOptions.postScript,
-            onMissing: fileLevelOptions.__postScriptFromTopLevel
-              ? "warn"
-              : "error",
+            onMissing: fileLevelOptions.__postScriptFromTopLevel ? "warn" : "error",
           }
         : scripts.postScript
           ? { value: scripts.postScript, onMissing: "error" }
@@ -398,9 +365,7 @@ export async function run(
 
       // Skip the whole file if requested at the file level.
       if (toBool(fileLevelOptions.skip, false)) {
-        initLogger.log(
-          `\n  ${c("cyan", count)}. ${filename} ${c("yellow", "(skipped)")}`,
-        );
+        initLogger.log(`\n  ${c("cyan", count)}. ${filename} ${c("yellow", "(skipped)")}`);
         continue;
       }
 
@@ -440,7 +405,7 @@ export async function run(
         const currentSet = new Set(current);
         const newOnes = [...currentSet].filter((p) => !testedProcedures.has(p));
         const testProcs = newOnes.filter((full) =>
-          isTestProcedure(full, { assertSchema, testSchemas, testMatch }),
+          isTestProcedure(full, { assertSchema, testSchemas, testMatch, testSchemaMatch, testSchemaExclude }),
         );
 
         total = testProcs.length;
@@ -464,8 +429,7 @@ export async function run(
           const logExec = toBool(effective.logExecution, false);
           const skipTest = toBool(effective.skip, false);
           const expectedThrow = normalizeThrows(effective.throws);
-          const testTimeout =
-            effective.timeout != null ? Number(effective.timeout) : null;
+          const testTimeout = effective.timeout != null ? Number(effective.timeout) : null;
 
           if (skipTest) {
             reporter.addResult({
@@ -481,17 +445,12 @@ export async function run(
           }
 
           if (effective.preScript) {
-            await runScriptsOnDb(
-              cfg,
-              targetDb,
-              expandAll(effective.preScript, file),
-              {
-                cwd,
-                assertSchema,
-                debug,
-                label: `preScript for "${full}"`,
-              },
-            );
+            await runScriptsOnDb(cfg, targetDb, expandAll(effective.preScript, file), {
+              cwd,
+              assertSchema,
+              debug,
+              label: `preScript for "${full}"`,
+            });
           }
 
           const t1 = nowMs();
@@ -499,22 +458,17 @@ export async function run(
             debug,
             useTransaction: useTran,
             queryTimeout: testTimeout,
-            sessionOptions: effective.sessionOptions
+            sessionOptions: effective.sessionOptions,
           });
           const t2 = nowMs() - t1;
 
           if (effective.postScript) {
-            await runScriptsOnDb(
-              cfg,
-              targetDb,
-              expandAll(effective.postScript, file),
-              {
-                cwd,
-                assertSchema,
-                debug,
-                label: `postScript for "${full}"`,
-              },
-            );
+            await runScriptsOnDb(cfg, targetDb, expandAll(effective.postScript, file), {
+              cwd,
+              assertSchema,
+              debug,
+              label: `postScript for "${full}"`,
+            });
           }
 
           const succeeded = execRes.code === 0;
@@ -549,9 +503,7 @@ export async function run(
 
           let warning = null;
           if (passed && !hasAssertion && expectedThrow === false) {
-            warning =
-              "Test passed without calling any assertion. " +
-              "Did you forget to add an Assert.* call?";
+            warning = "Test passed without calling any assertion. " + "Did you forget to add an Assert.* call?";
           }
 
           reporter.addResult({
@@ -641,9 +593,7 @@ export async function run(
       try {
         await dropDatabase(cfg, targetDb, { debug });
       } catch (e) {
-        progressLogger.error(
-          `Failed to drop database "${targetDb}": ${e.message}`,
-        );
+        progressLogger.error(`Failed to drop database "${targetDb}": ${e.message}`);
       }
 
       if (backupFile && cfg.cleanupBackup === true) {
@@ -651,9 +601,7 @@ export async function run(
           await unlink(backupFile);
           progressLogger.log(`Removed backup file: ${backupFile}`);
         } catch (e) {
-          progressLogger.error(
-            `Failed to remove backup file "${backupFile}": ${e.message}`,
-          );
+          progressLogger.error(`Failed to remove backup file "${backupFile}": ${e.message}`);
         }
       }
     } else {

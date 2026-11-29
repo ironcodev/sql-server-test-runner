@@ -46,6 +46,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `sstr sessions drop <db>` — drop active sessions on a database so it can be
   dropped or altered. Requires `--yes` in non-TTY; refuses system databases;
   requires `--force` for names not starting with `sstr_`.
+- `sstr._drop_helpers 'some_schema'` — drops procedures in the given schema whose
+  names end with `_warmup`, `_setup`, `_teardown`, `_cooldown`, or `_internal`.
+  Intended for `coolDown` scripts. Excluded from test discovery, like the
+  assertion procedures.
   
 ### Fixed
 

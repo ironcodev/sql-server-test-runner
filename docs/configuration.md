@@ -56,6 +56,8 @@ Validation rules:
 | `testRegex` | string | `^tests/.*\\.(test\|spec)\\.sql$` | Regex matched against the **relative path** of each `.sql` file. The default matches files under `tests/` that end with `.test.sql` or `.spec.sql`. |
 | `testMatch` | string | `^test.*$` | Regex matched against the **bare procedure name**. Ignored for procedures inside `testSchema`. |
 | `testSchema` | string | — | Comma-separated list of schemas. If set, **all** procedures in these schemas are treated as tests, regardless of `testMatch`. Whitespace around names is ignored. `sstr init` sets this to `"sstr"` by default, so you can put test procedures in the `sstr` schema without prefixing them with `test_`. Example: `"sstr, integration_tests"`. |
+| `testSchemaMatch` | string | — | Regex matched against the **bare procedure name** for procedures inside `testSchema`. When unset, every procedure in `testSchema` is treated as a test. Use this to keep helper procedures in a test schema without marking them as tests, e.g. `"^test_"`. |
+| `testSchemaExclude` | string | `^_` | Regex matched against the **bare procedure name** for procedures inside `testSchema`. Matching procedures are not treated as tests. Procedures whose names start with `_` are always excluded, regardless of this setting. |
 | `assertSchema` | string | `Assert` | Schema where assertion procedures are installed. Procedures in this schema are **excluded** from test discovery. |
 
 ### `scripts`

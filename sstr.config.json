@@ -4,6 +4,7 @@
     "trustedConnection": true
   },
   "testRegex": "^tests/.*\\.(test|spec)\\.sql$",
+  "testSchemaExclude": "^_",
   "scripts": {
     "warmUp": "src/_warmup.sql",
     "coolDown": "src/_cooldown.sql"

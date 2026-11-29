@@ -1456,3 +1456,63 @@ begin
     exec $(AssertSchema)._raise_if_required @sp, @should_raise, @msg, @label;
 end
 go
+
+create or alter proc sstr._drop_helpers
+(
+    @schema sysname
+)
+as
+begin
+    set nocount on
+
+    if @schema is null
+    begin
+        print '$(AssertSchema)._drop_helpers: @schema is null'
+        return
+    end
+
+    declare @procs      table(name sysname)
+    declare @schema_id  int = schema_id(@schema)
+    declare @name       sysname
+
+    if @schema_id is not null
+    begin
+        insert into @procs
+        select quotename(@schema) + '.' + quotename(name)
+        from sys.procedures
+        where schema_id = @schema_id and
+        (
+               name like '%[_]warmup'
+            or name like '%[_]setup'
+            or name like '%[_]teardown'
+            or name like '%[_]cooldown'
+            or name like '%[_]internal'
+        )
+
+        declare cx cursor local fast_forward for select name from @procs
+        declare @query nvarchar(max)
+
+        open cx
+        fetch next from cx into @name
+
+        while @@fetch_status = 0
+        begin
+            begin try
+                set @query = 'if object_id(N''' + replace(@name, '''', '''''') + ''', N''P'') is not null drop procedure ' + @name
+
+                exec sp_executesql @query
+            end try
+            begin catch
+                print '$(AssertSchema)._drop_helpers: failed to drop ' + @name + ': ' + error_message()
+            end catch
+
+            fetch next from cx into @name
+        end
+
+        close cx
+        deallocate cx
+    end
+    else
+        print '$(AssertSchema)._drop_helpers: schema ' + @schema +  ' not found'
+end
+go

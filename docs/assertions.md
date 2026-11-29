@@ -121,6 +121,26 @@ exec Assert.MaxEquals cast(@a as nvarchar(max)), cast(@b as nvarchar(max));
 |---|---|---|
 | `Raises` | `@proc sysname, @err_number int = null, @label` | the procedure does **not** raise an error, or (when `@err_number` is provided) it raises an error with a different number. `@proc` may be schema-qualified (`'dbo.test_x'`) or unqualified (`'test_x'`). The procedure must be callable with no arguments. |
 
+### Helpers
+
+The `Assert` schema also contains helpers that are not assertions. They are
+excluded from test discovery, like the assertion procedures themselves.
+
+| Procedure | Signature | Purpose |
+|---|---|---|
+| `_drop_helpers` | `@schema sysname` | Drops procedures in `@schema` whose names end with `_warmup`, `_setup`, `_teardown`, `_cooldown`, or `_internal`. Intended for use in a `coolDown` script to remove setup/teardown procedures a test file created. |
+
+Example:
+
+```sql
+-- in a coolDown script
+exec sstr._drop_helpers 'dbo';
+```
+
+`_drop_helpers` does not delete data; it only drops procedures that match the
+naming convention. If `@schema` is `NULL` or does not exist, it prints a
+message and returns without touching anything.
+
 ## Examples
 
 ```sql
@@ -177,6 +197,41 @@ exec Assert.Raises 'dbo.test_should_throw';
 -- Only error 50001 is acceptable
 exec Assert.Raises 'dbo.test_should_throw', 50001;
 exec Assert.Raises 'dbo.test_should_raise', 50001, 'after insert';
+```
+
+Raises practical example:
+
+```sql
+-- The helper lives in dbo (not sstr), so sstr does not treat it as a test.
+-- The _internal suffix means sstr._drop_helpers 'dbo' will drop it in a custom cooldown.sql.
+-- cooldown.sql
+--    exec sstr._drop_helpers 'dbo'
+--
+create or alter proc dbo.div_by_zero_fails_internal
+as
+begin
+  declare @a int = 10;
+  declare @b int = 0;
+
+  select @a / @b;
+end
+go
+
+-- Asserts that the helper raises any error.
+create or alter proc sstr.div_by_zero_fails
+as
+begin
+  exec Assert.Raises 'dbo.div_by_zero_fails_internal';
+end
+go
+
+-- Asserts that the helper raises error 8134 specifically.
+create or alter proc sstr.div_by_zero_fails_with_8134
+as
+begin
+  exec Assert.Raises 'dbo.div_by_zero_fails_internal', 8134;
+end
+go
 ```
 
 ## Limitations
