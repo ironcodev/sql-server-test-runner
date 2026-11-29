@@ -321,11 +321,11 @@ export async function executeTestProcedure(
  * Uses ESCAPE to treat underscores literally.
  */
 export async function listSstrDatabases(cfg, prefix, { debug = false, label = "listSstrDatabases" } = {}) {
-  const safe = prefix.replace(/'/g, "''").replace(/[_%]/g, (m) => `\\${m}`);
+  const safe = prefix.replace(/'/g, "''").replace(/[\[\]]/g, "");
   const q = `
     set nocount on;
     select name from sys.databases
-    where name like '${safe}\\_sst\\_%' escape '\\'
+    where name like N'${safe}[_]sstr[_]%'
     order by name;`;
   const out = await queryScalar(cfg, q, "master", { debug, label });
   return out

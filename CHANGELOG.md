@@ -40,10 +40,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `sstr server db` — list databases, with an `sstr_*` marker.
 - `sstr server features` — capability flags (clustered, HADR, full-text,
   PolyBase, in-memory OLTP, CLR, FILESTREAM).
-- `sstr sessions list` — list active sessions, optionally filtered by `--db`.
-- `sstr sessions drop <db>` — kill active sessions on a database so it can be
-  dropped. Requires `--yes` in non-TTY; refuses system databases; requires
-  `--force` for names not starting with `sstr_`.
+- `sstr sessions list` — list active user sessions. `--db <name>` filters to
+  one database; `--all` shows system logins and `master` sessions that are
+  hidden by default.
+- `sstr sessions drop <db>` — drop active sessions on a database so it can be
+  dropped or altered. Requires `--yes` in non-TTY; refuses system databases;
+  requires `--force` for names not starting with `sstr_`.
   
 ### Fixed
 
@@ -53,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as the literal string `"NULL"`, which was treated as a valid directory and
   produced paths like `...\Backup\NULL\sstr_....bak`. The query now uses
   `ISNULL(..., '')`, and the JS side ignores empty and `"NULL"` values.
+- fixed serious bug in `sstr clean` that resulted in main database to be dropped.
 
 ### Changed
 

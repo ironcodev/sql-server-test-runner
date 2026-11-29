@@ -235,6 +235,61 @@ SQL Server 2014) prints `(unknown)`.
 
 `server features` only supports `--report-type console`.
 
+### `sstr sessions list`
+
+Lists active user sessions, with login, host, program, database, status, and
+open transaction count. Without `--db`, shows all user sessions except the
+`sqlcmd` process that runs the query. With `--db <name>`, shows only sessions
+on that database; the database column is highlighted. Read-only.
+
+```bash
+sstr sessions list
+sstr sessions list --db sstr_testdb
+sstr sessions list --env ci
+```
+
+Sample output:
+
+```text
+id   login          host           program                   database      status   tx
+---  -------------  -------------  ------------------------  ------------  -------  --
+ 52  sa             DESKTOP-ABC    Microsoft SQL Server Mgmt  sstr_testdb   sleeping  0
+ 57  DOMAIN\alice   WORKSTATION-1  ssms.exe                  sstr_testdb   running   1
+```
+
+`sessions list` only supports `--report-type console`.
+
+By default, background and system sessions (service accounts, SQL Server
+internal programs), service logins (`NT SERVICE\...`, `NT AUTHORITY\...`) and
+sessions whose current database is `master` are hidden. Use `--all` to show
+every session. `--db <name>` shows only sessions on that database and ignores
+the default filters.
+
+### `sstr sessions drop <db>`
+
+Drops active sessions on `<db>` so the database can be dropped or altered.
+Runs `ALTER DATABASE ... SET SINGLE_USER WITH ROLLBACK IMMEDIATE`, then
+restores `MULTI_USER`. The database itself is not dropped.
+
+```bash
+sstr sessions drop sstr_testdb
+sstr sessions drop sstr_testdb --yes
+```
+
+Behavior:
+
+- If the database does not exist, prints `Database "<db>" not found.` and exits `1`.
+- If there are no sessions, prints `No active sessions on "<db>".` and exits `0`.
+- Otherwise, lists the sessions and asks for confirmation (unless `--yes`).
+- In a non-TTY, requires `--yes` (same rule as `sstr clean`).
+
+Safety:
+
+- Refuses system databases (`master`, `model`, `msdb`, `tempdb`).
+- Refuses database names that do not start with `sstr_` unless `--force` is given.
+
+`sessions drop` only supports `--report-type console`.
+
 ### `sstr clean`
 
 Removes leftover artifacts from previous runs:

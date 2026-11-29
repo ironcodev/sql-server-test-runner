@@ -79,7 +79,8 @@ Commands:
                                 metadata, CLR, FILESTREAM. Read-only.
 
   sessions list                 List active sessions. --db <name> filters to
-                                one database.
+                                one database. --all shows every session
+                                (default hides system logins and master).
   sessions drop <db>            Kill active sessions on <db> so it can be
                                 dropped. Requires --yes in non-TTY. Refuses
                                 system databases; requires --force for
@@ -161,6 +162,10 @@ Examples:
   sstr server db
   sstr server db --pattern sstr
   sstr server features  
+  sstr sessions list
+  sstr sessions list --db sstr_testdb
+  sstr sessions drop sstr_testdb
+  sstr sessions drop sstr_testdb --yes
   sstr help options
 
 Exit codes:
@@ -567,12 +572,18 @@ export async function cmdClean(opts) {
 
   const dbTargets = new Set();
 
-  if (await databaseExists(cfg, testDb, { debug: opts.detailed })) {
-    dbTargets.add(testDb);
+  // Remove this:
+  // if (await databaseExists(cfg, testDb, { debug: opts.detailed })) {
+  //   dbTargets.add(testDb);
+  // }
+
+  // Only when testDb was NOT configured:
+  if (!cfg.testDb && (await databaseExists(cfg, "sstr_testdb", { debug: opts.detailed }))) {
+    dbTargets.add("sstr_testdb");
   }
-  const restored = await listSstrDatabases(cfg, testDb, {
-    debug: opts.detailed,
-  });
+
+  // Restored copies:
+  const restored = await listSstrDatabases(cfg, testDb, { debug: opts.detailed });
   for (const d of restored) dbTargets.add(d);
 
   let backupFiles = [];
@@ -894,7 +905,6 @@ export async function cmdServerDb(opts) {
 
   const c = colorEnabled ? (code, s) => `\x1b[${code}m${s}\x1b[0m` : (_, s) => s;
 
-  const nameW = Math.max(4, ...rows.map((r) => r[0].length));
   const stateW = Math.max(5, ...rows.map((r) => r[1].length));
   const recW = Math.max(8, ...rows.map((r) => r[2].length));
 
@@ -903,11 +913,212 @@ export async function cmdServerDb(opts) {
   );
   console.log(`${"-".repeat(nameW)}  ${"-".repeat(stateW)}  ${"-".repeat(recW)}  ${"-".repeat(10)}`);
 
-  for (const [name, state, recovery, size] of rows) {
-    const marked = name.startsWith("sstr_") ? `${name} ${c("33", "(sstr)")}` : name;
-    const pad = name.padEnd(nameW) + (name.startsWith("sstr_") ? " ".repeat(7) : "");
-    console.log(`${pad}  ${state.padEnd(stateW)}  ${recovery.padEnd(recW)}  ${size.padStart(10)}`);
+  const rendered = rows.map(([name]) =>
+    name.startsWith("sstr_") || name.includes("_sstr_") ? `${name} (sstr)` : name,
+  );
+  const nameW = Math.max(4, ...rendered.map((s) => s.length));
+
+  for (let i = 0; i < rows.length; i++) {
+    const [name, state, recovery, size] = rows[i];
+    const isSstr = name.startsWith("sstr_") || name.includes("_sstr_");
+    const label = isSstr ? `${name} ${c("33", "(sstr)")}` : name;
+    
+    console.log(`${label.padEnd(nameW)}  ${state.padEnd(stateW)}  ${recovery.padEnd(recW)}  ${size.padStart(10)}`);
   }
+}
+
+export async function cmdSessionsList(opts) {
+  rejectNonConsoleReport(opts, "sessions list");
+
+  const { cfg, colorEnabled } = await prepareContext(opts);
+
+  const dbEsc = opts.db ? opts.db.replace(/'/g, "''") : null;
+
+  let where;
+
+  if (dbEsc) {
+    where = `where s.database_id = db_id(N'${dbEsc}')`;
+  } else if (opts.all) {
+    where = `where s.session_id <> @@spid`;
+  } else {
+    where = `where s.session_id <> @@spid
+              and s.is_user_process = 1
+              and db_name(s.database_id) is not null
+              and s.login_name not like N'NT SERVICE\\%'
+              and s.login_name not like N'NT AUTHORITY\\%'
+              and db_name(s.database_id) <> N'master'`;
+  }
+
+  const args = buildConnectionArgs(cfg, { database: "master" });
+  args.push(
+    "-h",
+    "-1",
+    "-W",
+    "-s",
+    "|",
+    "-Q",
+    `set nocount on;
+     select
+       cast(s.session_id as nvarchar(20)),
+       isnull(s.login_name, ''),
+       isnull(s.host_name, ''),
+       isnull(s.program_name, ''),
+       isnull(db_name(s.database_id), ''),
+       isnull(s.status, ''),
+       cast(isnull(s.open_transaction_count, 0) as nvarchar(20))
+     from sys.dm_exec_sessions s
+     ${where}
+     order by s.session_id;`,
+  );
+
+  const _runSqlcmd = cfg.runSqlcmd || runSqlcmd;
+  const res = await _runSqlcmd(args, { debug: opts.detailed, label: "sessionsList" });
+  if (res.code !== 0) {
+    throw new Error(`Failed to list sessions:\n${(res.stderr || res.stdout || "").trim()}`);
+  }
+
+  const rows = res.stdout
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => l.split("|").map((s) => s.trim()));
+
+  if (rows.length === 0) {
+    console.log(opts.db ? `No active sessions on "${opts.db}".` : "No active user sessions.");
+    return;
+  }
+
+  const c = colorEnabled ? (code, s) => `\x1b[${code}m${s}\x1b[0m` : (_, s) => s;
+
+  const headers = ["id", "login", "host", "program", "database", "status", "tx"];
+  const widths = headers.map((h, i) => Math.max(h.length, ...rows.map((r) => (r[i] ?? "").length)));
+
+  console.log(headers.map((h, i) => h.padEnd(widths[i])).join("  "));
+  console.log(widths.map((w) => "-".repeat(w)).join("  "));
+
+  for (const row of rows) {
+    const line = row
+      .map((v, i) => {
+        const cell = (v ?? "").padEnd(widths[i]);
+        return opts.db && i === 4 ? c("33", cell) : cell;
+      })
+      .join("  ");
+    console.log(line);
+  }
+}
+
+const SYSTEM_DBS = new Set(["master", "model", "msdb", "tempdb"]);
+
+export async function cmdSessionsDrop(opts) {
+  rejectNonConsoleReport(opts, "sessions drop");
+
+  const db = opts.targetDb;
+  if (!db) throw new Error(`"sessions drop" requires a database name.`);
+
+  if (SYSTEM_DBS.has(db.toLowerCase())) {
+    throw new Error(`Refusing to drop sessions on system database "${db}".`);
+  }
+  if (!db.startsWith("sstr_") && !opts.force) {
+    throw new Error(
+      `Refusing to drop sessions on "${db}": name does not start with "sstr_". ` + `Use --force to override.`,
+    );
+  }
+
+  const { cfg } = await prepareContext(opts);
+  const dbEsc = db.replace(/'/g, "''");
+
+  // 1) Does the database exist?
+  const existsArgs = buildConnectionArgs(cfg, { database: "master" });
+  existsArgs.push(
+    "-h",
+    "-1",
+    "-W",
+    "-Q",
+    `set nocount on; select case when db_id(N'${dbEsc}') is null then 0 else 1 end;`,
+  );
+  const _runSqlcmd = cfg.runSqlcmd || runSqlcmd;
+  const existsRes = await _runSqlcmd(existsArgs, {
+    debug: opts.detailed,
+    label: "sessionsDropCheckDb",
+  });
+  if (existsRes.code !== 0) {
+    throw new Error(`Failed to look up "${db}":\n${(existsRes.stderr || existsRes.stdout || "").trim()}`);
+  }
+  if (existsRes.stdout.trim() !== "1") {
+    throw new Error(`Database "${db}" not found.`);
+  }
+
+  // 2) List sessions on that database.
+  const listArgs = buildConnectionArgs(cfg, { database: "master" });
+  listArgs.push(
+    "-h",
+    "-1",
+    "-W",
+    "-s",
+    "|",
+    "-Q",
+    `set nocount on;
+     select
+       cast(s.session_id as nvarchar(20)),
+       isnull(s.login_name, ''),
+       isnull(s.host_name, ''),
+       isnull(s.program_name, '')
+     from sys.dm_exec_sessions s
+     where s.database_id = db_id(N'${dbEsc}')
+       and s.session_id <> @@spid
+     order by s.session_id;`,
+  );
+  const listRes = await _runSqlcmd(listArgs, {
+    debug: opts.detailed,
+    label: "sessionsDropList",
+  });
+  if (listRes.code !== 0) {
+    throw new Error(`Failed to list sessions on "${db}":\n${(listRes.stderr || listRes.stdout || "").trim()}`);
+  }
+
+  const rows = listRes.stdout
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => l.split("|").map((s) => s.trim()));
+
+  if (rows.length === 0) {
+    console.log(`No active sessions on "${db}".`);
+    return;
+  }
+
+  console.log(`Active sessions on "${db}" (${rows.length}):`);
+  for (const [id, login, host, program] of rows) {
+    console.log(`  id=${id}  login=${login}  host=${host}  program=${program}`);
+  }
+
+  // 3) Confirm.
+  if (!opts.yes) {
+    const ok = await confirm(`Drop ${rows.length} session(s) on "${db}"? This cannot be undone. [y/N] `);
+    if (!ok) {
+      console.log("Aborted.");
+      return;
+    }
+  }
+
+  // 4) SINGLE_USER WITH ROLLBACK IMMEDIATE, then MULTI_USER.
+  const dropArgs = buildConnectionArgs(cfg, { database: "master" });
+  dropArgs.push(
+    "-b",
+    "-Q",
+    `set nocount on;
+     alter database [${db.replace(/[\[\]]/g, "")}] set single_user with rollback immediate;
+     alter database [${db.replace(/[\[\]]/g, "")}] set multi_user;`,
+  );
+  const dropRes = await _runSqlcmd(dropArgs, {
+    debug: opts.detailed,
+    label: "sessionsDropKill",
+  });
+  if (dropRes.code !== 0) {
+    throw new Error(`Failed to drop sessions on "${db}":\n${(dropRes.stderr || dropRes.stdout || "").trim()}`);
+  }
+
+  console.log(`Dropped ${rows.length} session(s) on "${db}".`);
 }
 
 export async function cmdRun(opts) {
@@ -968,6 +1179,10 @@ function parseCliArgs(argv) {
     serverSub: null,
     sessionsSub: null,
     targetDb: null,
+    pattern: null,
+    db: null,
+    force: false,
+    all: false,
   };
 
   const args = [...argv];
@@ -1008,11 +1223,15 @@ function parseCliArgs(argv) {
       args.shift();
     } else if (opts.command === "sessions") {
       const sub = args[0];
+      if (!sub || sub.startsWith("-")) {
+        throw new Error(`Missing sessions sub-command. Allowed: list, drop.`);
+      }
       if (!["list", "drop"].includes(sub)) {
         throw new Error(`Unknown sessions sub-command: ${sub}. Allowed: list, drop.`);
       }
       opts.sessionsSub = sub;
       args.shift();
+
       if (sub === "drop") {
         const db = args.shift();
         if (!db || db.startsWith("-")) {
@@ -1111,7 +1330,26 @@ function parseCliArgs(argv) {
       opts.yes = true;
       continue;
     }
-
+    if (a === "--pattern") {
+      const v = args.shift();
+      if (!v) throw new Error("Missing value for --pattern.");
+      opts.pattern = v;
+      continue;
+    }
+    if (a === "--db") {
+      const v = args.shift();
+      if (!v) throw new Error("Missing value for --db.");
+      opts.db = v;
+      continue;
+    }
+    if (a === "--force") {
+      opts.force = true;
+      continue;
+    }
+    if (a === "--all") {
+      opts.all = true;
+      continue;
+    }
     throw new Error(`Unknown argument: ${a}`);
   }
 
@@ -1180,6 +1418,15 @@ export async function runCLI(argv) {
           return cmdServerFeatures(opts);
         default:
           throw new Error(`Unknown server sub-command: ${opts.serverSub}`);
+      }
+    case "sessions":
+      switch (opts.sessionsSub) {
+        case "list":
+          return cmdSessionsList(opts);
+        case "drop":
+          return cmdSessionsDrop(opts);
+        default:
+          throw new Error(`Unknown sessions sub-command: ${opts.sessionsSub}`);
       }
     default:
       throw new Error(`Unknown command: ${opts.command}`);

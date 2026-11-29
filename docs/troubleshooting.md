@@ -92,8 +92,13 @@ sstr server db
 sstr sessions list --db sstr_testdb
 ```
 
-to see who is connected, then `sstr sessions drop sstr_testdb --yes` to
-release it. `sstr clean --yes` also drops `sstr_*` databases and will fail
+to see who is connected, then:
+
+```bash
+sstr sessions drop sstr_testdb --yes
+```
+
+to release it. `sstr clean --yes` also drops `sstr_*` databases and will fail
 with the same error if sessions are active.
 
 ## `A file activation error occurred` (Msg 5105) during RESTORE
