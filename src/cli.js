@@ -71,7 +71,7 @@ Commands:
                                 and client-side connection info. Read-only.
   server paths                  Print the server's default data, log, and
                                 backup paths. Read-only.
-  server list                   List databases on the server. Names matching
+  server db                     List databases on the server. Names matching
                                 sstr_* are marked. Read-only. Use --pattern
                                 to filter by name substring.
   server features               Print capability flags: clustered, HADR,
@@ -158,8 +158,8 @@ Examples:
   sstr server info
   sstr server paths
   sstr server info --env ci --detailed-report
-  sstr server list
-  sstr server list --pattern sstr
+  sstr server db
+  sstr server db --pattern sstr
   sstr server features  
   sstr help options
 
@@ -845,7 +845,7 @@ export async function cmdServerFeatures(opts) {
   console.log(`FILESTREAM (master):  ${filestreamState(filestreamMaster)}`);
 }
 
-export async function cmdServerList(opts) {
+export async function cmdServerDb(opts) {
   rejectNonConsoleReport(opts, "server list");
 
   const { cfg, colorEnabled } = await prepareContext(opts);
@@ -999,10 +999,10 @@ function parseCliArgs(argv) {
     if (opts.command === "server") {
       const sub = args[0];
       if (!sub || sub.startsWith("-")) {
-        throw new Error(`Missing server sub-command. Allowed: info, paths, list, features.`);
+        throw new Error(`Missing server sub-command. Allowed: info, paths, db, features.`);
       }
       if (!["info", "paths", "list", "features"].includes(sub)) {
-        throw new Error(`Unknown server sub-command: ${sub}. Allowed: info, paths, list, features.`);
+        throw new Error(`Unknown server sub-command: ${sub}. Allowed: info, paths, db, features.`);
       }
       opts.serverSub = sub;
       args.shift();
@@ -1174,8 +1174,8 @@ export async function runCLI(argv) {
           return cmdServerInfo(opts);
         case "paths":
           return cmdServerPaths(opts);
-        case "list":
-          return cmdServerList(opts);
+        case "db":
+          return cmdServerDb(opts);
         case "features":
           return cmdServerFeatures(opts);
         default:

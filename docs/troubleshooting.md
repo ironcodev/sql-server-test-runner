@@ -88,7 +88,7 @@ paths `sstr` uses when `backupPath` is empty.
 Active sessions are holding the database. Run:
 
 ```bash
-sstr server list
+sstr server db
 sstr sessions list --db sstr_testdb
 ```
 

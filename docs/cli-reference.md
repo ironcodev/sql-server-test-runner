@@ -176,16 +176,16 @@ A property that is not configured on the instance prints `(not configured)`.
 
 `server paths` only supports `--report-type console`.
 
-### `sstr server list`
+### `sstr server db`
 
 Lists databases on the server, with state, recovery model, and size.
 Names matching `sstr_*` are marked with `(sstr)`, so you can see what
 `sstr clean` would target. Read-only.
 
 ```bash
-sstr server list
-sstr server list --pattern sstr
-sstr server list --env ci
+sstr server db
+sstr server db --pattern sstr
+sstr server db --env ci
 ```
 
 Sample output:
@@ -201,7 +201,7 @@ tempdb                ONLINE    SIMPLE          16.00
 
 `--pattern <text>` filters by name substring (`LIKE '%text%'`).
 
-`server list` only supports `--report-type console`.
+`server db` only supports `--report-type console`.
 
 ### `sstr server features`
 
