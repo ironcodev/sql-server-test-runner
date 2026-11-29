@@ -846,7 +846,7 @@ export async function cmdServerFeatures(opts) {
 }
 
 export async function cmdServerDb(opts) {
-  rejectNonConsoleReport(opts, "server list");
+  rejectNonConsoleReport(opts, "server db");
 
   const { cfg, colorEnabled } = await prepareContext(opts);
 
@@ -1001,7 +1001,7 @@ function parseCliArgs(argv) {
       if (!sub || sub.startsWith("-")) {
         throw new Error(`Missing server sub-command. Allowed: info, paths, db, features.`);
       }
-      if (!["info", "paths", "list", "features"].includes(sub)) {
+      if (!["info", "paths", "db", "features"].includes(sub)) {
         throw new Error(`Unknown server sub-command: ${sub}. Allowed: info, paths, db, features.`);
       }
       opts.serverSub = sub;
