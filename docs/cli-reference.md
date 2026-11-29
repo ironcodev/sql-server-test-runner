@@ -56,14 +56,24 @@ The generated config sets `testSchema` to `"sstr"`. The assertion script creates
 sstr init
 ```
 
-### `sstr list`
+### `sstr list [active|skipped|all]`
 
-Lists test files discovered by `testRegex` and exits without connecting to the database.
+Lists test files discovered by `testRegex` and exits without connecting to the
+database. The optional sub-command selects which files to show:
+
+| Sub-command | Output |
+|---|---|
+| `active` (default) | Files that are not skipped |
+| `skipped` | Files skipped by `tests/sstr.json` |
+| `all` | Every discovered file; skipped ones are shown in yellow with a `(skipped)` marker |
 
 ```bash
 sstr list
+sstr list active
+sstr list skipped
+sstr list all
+sstr list all --env development
 sstr list --test-regex "tests/.*\\.sql$"
-sstr list --env development
 ```
 
 ### `sstr config [full]`

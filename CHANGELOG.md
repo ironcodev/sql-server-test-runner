@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `sstr config full` — prints the effective config with built-in defaults
   filled in. User-supplied keys are printed normally; default-supplied keys
   are dimmed (TTY only). In non-TTY output, prints plain JSON.
+- `sstr list` accepts `active` (default), `skipped`, and `all` sub-commands.
+  `all` marks skipped files in yellow with a `(skipped)` suffix.
   
 ### Fixed
 

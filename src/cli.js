@@ -12,6 +12,7 @@ import { runSqlcmd, buildConnectionArgs } from "./sqlcmd.js";
 import { loadSstrEnv } from "./env.js";
 import { readTextFile } from "./file-utils.js";
 import { deepMerge, hasPath } from "./util.js";
+import { getFileOptions, loadProjectOptions } from "./options.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -48,8 +49,11 @@ Commands:
   run                           Execute tests using the loaded config.
   init                          Create a default sstr.config.json in the current
                                 directory. Fails if the file already exists.
-  list                          List discovered test files and exit without
-                                connecting to the database.
+  list [active|skipped|all]     List discovered test files and exit without
+                                connecting to the database. "active" (default)
+                                shows non-skipped files, "skipped" shows only
+                                skipped files, "all" shows every file (skipped
+                                ones in yellow).
   config [full]                 Print the merged config and exit. With "full",
                                 every effective key is printed; keys filled in
                                 by built-in defaults are dimmed. WARNING: may
@@ -119,6 +123,9 @@ Examples:
   sstr run --env development
   sstr init
   sstr list
+  sstr list active
+  sstr list skipped
+  sstr list all
   sstr list --env development
   sstr config
   sstr config full
@@ -468,13 +475,54 @@ export async function cmdConfigFull(opts) {
 }
 
 export async function cmdList(opts) {
-  const { cfg } = await prepareContext(opts);
+  const { cfg, colorEnabled } = await prepareContext(opts);
+  const projectOptions = await loadProjectOptions(opts.cwd);
+  for (const w of projectOptions.warnings) {
+    console.error(`[sstr] Warning: ${w}`);
+  }
+
   const files = await discoverTestFiles(opts.cwd, cfg.testRegex);
+
   if (files.length === 0) {
     console.log("No test files found.");
     return;
   }
-  for (const f of files) console.log(f);
+
+  const filter = opts.listFilter || "active";
+  const c = colorEnabled ? (code, s) => `\x1b[${code}m${s}\x1b[0m` : (_, s) => s;
+
+  const rows = files.map((file) => ({
+    file,
+    skipped: Boolean(getFileOptions(projectOptions, file).skip),
+  }));
+
+  let shown;
+  if (filter === "active") {
+    shown = rows.filter((r) => !r.skipped);
+  } else if (filter === "skipped") {
+    shown = rows.filter((r) => r.skipped);
+  } else {
+    shown = rows;
+  }
+
+  if (shown.length === 0) {
+    if (filter === "active") {
+      console.log("No active test files found.");
+    } else if (filter === "skipped") {
+      console.log("No skipped test files found.");
+    } else {
+      console.log("No test files found.");
+    }
+    return;
+  }
+
+  for (const r of shown) {
+    if (filter === "all" && r.skipped) {
+      console.log(`${c("33", r.file)} ${c("33", "(skipped)")}`);
+    } else {
+      console.log(r.file);
+    }
+  }
 }
 
 export async function cmdClean(opts) {
@@ -626,6 +674,7 @@ function parseCliArgs(argv) {
     dryRun: false,
     keepBackups: false,
     yes: false,
+    listFilter: "active",
     hadAnyArg: argv.length > 0,
   };
 
@@ -643,6 +692,16 @@ function parseCliArgs(argv) {
     // "help" takes an optional topic argument.
     if (opts.command === "help" && args[0] && !args[0].startsWith("-")) {
       opts.helpTopic = args.shift();
+    }
+
+    if (opts.command === "list" && args[0] && !args[0].startsWith("-")) {
+      const sub = args[0];
+      if (["active", "skipped", "all"].includes(sub)) {
+        opts.listFilter = sub;
+        args.shift();
+      } else {
+        throw new Error(`Unknown list sub-command: ${sub}. Allowed: active, skipped, all.`);
+      }
     }
   }
 
