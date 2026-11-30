@@ -335,6 +335,40 @@ sstr clean --yes --keep-backups
 
 In non-TTY environments, `sstr clean` aborts unless `--yes` is given.
 
+### `sstr skip <all|target>`
+
+Adds or updates a `"skip": true` entry in `tests/sstr.json` for the given
+target. `all` applies to every discovered test file. `tests/sstr.json` is
+created (with `{ "files": {} }`) if it does not exist.
+
+`<target>` is resolved against the discovered test files by basename, by
+basename without `.test`, or by relative path (with or without `.sql`). If
+more than one file matches, the command fails and lists the candidates; use
+the relative path to disambiguate.
+
+```bash
+sstr skip all
+sstr skip column_api
+sstr skip tests/functions/column_api.test.sql
+```
+
+Other options on the same entry (`logExecution`, `preScript`, `postScript`,
+...) are preserved; only `skip` is changed. The file is rewritten with 2-space
+indentation.
+
+`sstr skip` only supports `--report-type console`.
+
+### `sstr unskip <all|target>`
+
+Sets `"skip": false` for the given target. Same resolution rules as
+`sstr skip`. Does not remove the entry; it writes `skip: false`, so other
+options on the entry stay intact.
+
+```bash
+sstr unskip all
+sstr unskip column_api
+```
+
 ### `sstr options`
 
 Prints a sample per-SP options JSON file. Redirect it next to a test file:
@@ -466,7 +500,7 @@ Skips the interactive confirmation prompt. Required when `stdin` is not a TTY. A
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | `-v, --version` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `-?, -h, --help` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `-c, --config` | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `-c, --config` | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `-e, --env` | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `-d, --cwd` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `-tr, --test-regex` | ✓ | — | ✓ | — | — | — | — |

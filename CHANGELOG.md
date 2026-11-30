@@ -62,6 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   procedures that match the filter, so an explicitly requested test is always
   runnable. The `_` exclusion in `testSchema` and the `assertSchema`
   exclusion are not overridden.
+- `sstr skip <all|target>` and `sstr unskip <all|target>` — toggle the
+  file-level `skip` flag in `tests/sstr.json`. Targets are resolved against
+  discovered test files by basename or relative path; ambiguous matches fail
+  with a candidate list. `tests/sstr.json` is created if missing.
   
 ### Fixed
 

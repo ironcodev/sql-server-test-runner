@@ -192,6 +192,10 @@ files: `transaction`, `logExecution`, `skip`, `timeout`, `preScript`,
 
 A file-level `skip: true` is ignored when `sstr run --filter` is used.
 
+`tests/sstr.json` is also written by `sstr skip` and `sstr unskip`, which
+toggle the `skip` flag on a file entry. The commands preserve all other
+options on the entry and rewrite the file with 2-space indentation.
+
 ### Per-SP options (`tests/sum.test.json`)
 
 The JSON file next to a test file contains **only per-SP settings**. It is a

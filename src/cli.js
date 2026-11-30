@@ -1,5 +1,5 @@
-import { writeFile, access, readdir, unlink } from "fs/promises";
-import { join, dirname } from "path";
+import { writeFile, access, readdir, unlink, mkdir } from "fs/promises";
+import { join, dirname, relative } from "path";
 import { constants } from "fs";
 import { fileURLToPath } from "url";
 import { createInterface } from "readline/promises";
@@ -85,6 +85,12 @@ Commands:
                                 dropped. Requires --yes in non-TTY. Refuses
                                 system databases; requires --force for
                                 non-sstr_* names.
+  skip <all|target>             Add or update a "skip": true entry in
+                                tests/sstr.json for all test files or for one
+                                file. Creates tests/sstr.json if it does not
+                                exist.
+  unskip <all|target>           Set "skip": false for all test files or for
+                                one file.
 
 General options:
   -v, --version                 Print the program version and exit.
@@ -141,6 +147,7 @@ Environment:
 
 Examples:
   sstr
+  sstr help options
   sstr run
   sstr run --env development
   sstr run --file "column_api"
@@ -175,7 +182,11 @@ Examples:
   sstr sessions list --db sstr_testdb
   sstr sessions drop sstr_testdb
   sstr sessions drop sstr_testdb --yes
-  sstr help options
+  sstr skip all
+  sstr skip column_api
+  sstr skip tests/functions/column_api.test.sql
+  sstr unskip all
+  sstr unskip column_api  
 
 Exit codes:
   0   Connection succeeded / all tests passed / nothing to clean.
@@ -1128,6 +1139,130 @@ export async function cmdSessionsDrop(opts) {
   console.log(`Dropped ${rows.length} session(s) on "${db}".`);
 }
 
+const PROJECT_OPTIONS_FILE = "tests/sstr.json";
+
+async function loadOrCreateProjectOptions(cwd) {
+  const fullPath = join(cwd, PROJECT_OPTIONS_FILE);
+  if (!(await fileExists(fullPath))) {
+    await mkdir(join(cwd, "tests"), { recursive: true });
+    await writeFile(fullPath, JSON.stringify({ files: {} }, null, 2) + "\n", "utf-8");
+    return { fullPath, data: { files: {} } };
+  }
+  const raw = await readTextFile(fullPath);
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch (e) {
+    throw new Error(`Invalid JSON in "${fullPath}": ${e.message}`);
+  }
+  if (data === null || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error(`Invalid JSON in "${fullPath}": expected an object.`);
+  }
+  data.files = data.files && typeof data.files === "object" && !Array.isArray(data.files) ? data.files : {};
+  return { fullPath, data };
+}
+
+async function saveProjectOptions(fullPath, data) {
+  await writeFile(fullPath, JSON.stringify(data, null, 2) + "\n", "utf-8");
+}
+
+function normalizeTarget(target) {
+  return target.replace(/\.sql$/i, "");
+}
+
+function shortestUniqueKey(file, files, cwd) {
+  const rel = relative(cwd, file)
+    .split("\\")
+    .join("/")
+    .replace(/\.sql$/i, "");
+  const base = rel.split("/").pop(); // "sum.test"
+  const baseNoTest = base.replace(/\.test$/i, ""); // "sum"
+
+  const matches = (key) =>
+    files.filter((f) => {
+      const r = relative(cwd, f)
+        .split("\\")
+        .join("/")
+        .replace(/\.sql$/i, "");
+      const b = r.split("/").pop();
+      const bNoTest = b.replace(/\.test$/i, "");
+      return r === key || b === key || bNoTest === key;
+    }).length;
+
+  if (matches(baseNoTest) === 1) return baseNoTest;
+  if (matches(base) === 1) return base;
+  return rel; // path without .sql, always unique for this file
+}
+
+function resolveTargetKey(target, files, cwd) {
+  const t = target.replace(/\.sql$/i, "");
+
+  const candidates = files.filter((f) => {
+    const r = relative(cwd, f)
+      .split("\\")
+      .join("/")
+      .replace(/\.sql$/i, "");
+    const b = r.split("/").pop();
+    const bNoTest = b.replace(/\.test$/i, "");
+    return r === t || b === t || bNoTest === t;
+  });
+
+  if (candidates.length === 0) {
+    throw new Error(`No test file matches "${target}". Use "sstr list" to see discovered files.`);
+  }
+  if (candidates.length > 1) {
+    throw new Error(
+      `"${target}" matches ${candidates.length} files; use the relative path:\n` +
+        candidates
+          .map(
+            (f) =>
+              `  - ${relative(cwd, f)
+                .split("\\")
+                .join("/")
+                .replace(/\.sql$/i, "")}`,
+          )
+          .join("\n"),
+    );
+  }
+  return shortestUniqueKey(candidates[0], files, cwd);
+}
+
+async function cmdSkipOrUnskip(opts, value) {
+  const verb = value ? "skip" : "unskip";
+  const { cfg } = await prepareContext(opts);
+
+  const files = await discoverTestFiles(opts.cwd, cfg.testRegex);
+
+  const { fullPath, data } = await loadOrCreateProjectOptions(opts.cwd);
+
+  if (opts.skipTarget === "all") {
+    if (files.length === 0) {
+      console.log("No test files found.");
+      return;
+    }
+    for (const file of files) {
+      const key = shortestUniqueKey(file, files, opts.cwd);
+      data.files[key] = { ...(data.files[key] || {}), skip: value };
+    }
+    await saveProjectOptions(fullPath, data);
+    console.log(`${value ? "Skipped" : "Unskipped"} ${files.length} file(s) in ${PROJECT_OPTIONS_FILE}.`);
+    return;
+  }
+
+  const key = resolveTargetKey(opts.skipTarget, files, opts.cwd);
+  data.files[key] = { ...(data.files[key] || {}), skip: value };
+  await saveProjectOptions(fullPath, data);
+  console.log(`${value ? "Skipped" : "Unskipped"} "${key}" in ${PROJECT_OPTIONS_FILE}.`);
+}
+
+export async function cmdSkip(opts) {
+  return cmdSkipOrUnskip(opts, true);
+}
+
+export async function cmdUnskip(opts) {
+  return cmdSkipOrUnskip(opts, false);
+}
+
 export async function cmdRun(opts) {
   const { cfg, colorEnabled } = await prepareContext(opts);
 
@@ -1140,7 +1275,7 @@ export async function cmdRun(opts) {
     detailed: opts.detailed,
     useTransaction: opts.useTransaction,
     filter: opts.filter,
-    fileFilter: opts.file
+    fileFilter: opts.file,
   });
 
   if (reporter.hasFailures) {
@@ -1164,7 +1299,20 @@ function rejectNonConsoleReport(opts, cmd) {
 // Argument parsing
 // ============================================================
 
-const ALLOWED_COMMANDS = ["init", "run", "list", "config", "connect", "clean", "options", "server", "sessions", "help"];
+const ALLOWED_COMMANDS = [
+  "init",
+  "run",
+  "list",
+  "config",
+  "connect",
+  "clean",
+  "options",
+  "server",
+  "sessions",
+  "help",
+  "skip",
+  "unskip",
+];
 
 function parseCliArgs(argv) {
   const opts = {
@@ -1193,7 +1341,8 @@ function parseCliArgs(argv) {
     force: false,
     all: false,
     filter: null,
-    file: null
+    file: null,
+    skipTarget: null,
   };
 
   const args = [...argv];
@@ -1211,7 +1360,6 @@ function parseCliArgs(argv) {
     if (opts.command === "help" && args[0] && !args[0].startsWith("-")) {
       opts.helpTopic = args.shift();
     }
-
     if (opts.command === "list" && args[0] && !args[0].startsWith("-")) {
       const sub = args[0];
       if (["active", "skipped", "all"].includes(sub)) {
@@ -1221,7 +1369,6 @@ function parseCliArgs(argv) {
         throw new Error(`Unknown list sub-command: ${sub}. Allowed: active, skipped, all.`);
       }
     }
-
     if (opts.command === "server") {
       const sub = args[0];
       if (!sub || sub.startsWith("-")) {
@@ -1232,7 +1379,8 @@ function parseCliArgs(argv) {
       }
       opts.serverSub = sub;
       args.shift();
-    } else if (opts.command === "sessions") {
+    }
+    if (opts.command === "sessions") {
       const sub = args[0];
       if (!sub || sub.startsWith("-")) {
         throw new Error(`Missing sessions sub-command. Allowed: list, drop.`);
@@ -1250,6 +1398,13 @@ function parseCliArgs(argv) {
         }
         opts.targetDb = db;
       }
+    }
+    if (opts.command === "skip" || opts.command === "unskip") {
+      const target = args.shift();
+      if (!target) {
+        throw new Error(`"${opts.command}" requires a target: "all" or a file name.`);
+      }
+      opts.skipTarget = target;
     }
   }
 
@@ -1451,6 +1606,10 @@ export async function runCLI(argv) {
         default:
           throw new Error(`Unknown sessions sub-command: ${opts.sessionsSub}`);
       }
+    case "skip":
+      return cmdSkip(opts);
+    case "unskip":
+      return cmdUnskip(opts);
     default:
       throw new Error(`Unknown command: ${opts.command}`);
   }
