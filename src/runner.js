@@ -372,13 +372,14 @@ export async function run(
           : null;
 
       const explicitlyRequested = Boolean(filterRegex || fileFilterRegex);
+      const shouldSkip = !explicitlyRequested && toBool(fileLevelOptions.skip, false);
+      const prefix = `\n  ${c("cyan", count)}. ${filename}${shouldSkip ? "": "\n"}`;
 
-      if (!explicitlyRequested && toBool(fileLevelOptions.skip, false)) {
-        initLogger.log(`  - ${file}  (skipped)`);
+      if (shouldSkip) {
+        initLogger.log(`${prefix} [${c("yellow", "skipped")}]`);
         continue;
       }
 
-      const prefix = `\n  ${c("cyan", count)}. ${filename}\n`;
 
       if (preSrc && preSrc.value != null) {
         await runScriptsOnDb(cfg, targetDb, expandAll(preSrc.value, file), {
