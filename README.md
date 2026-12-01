@@ -56,12 +56,44 @@ output:
 {
   "connection": {
     "server": "localhost",
+    "username": "",
+    "password": "",
     "trustedConnection": true,
+    "encrypt": false,
     "trustServerCertificate": true
   },
+  "loginTimeout": 15,
+  "queryTimeout": 180,
+  "testDb": "sstr_testdb",
+  "backupPath": "",
+  "cleanupBackup": false,
+  "testRegex": "^tests/.*\\.(test|spec)\\.sql$",
+  "testMatch": "^test_",
+  "testSchema": "sstr",
+  "testSchemaMatch": null,
+  "testSchemaExclude": null,
+  "assertSchema": "Assert",
+  "defaultTestOptions": {},
   "scripts": {
-    "warmUp": "tests/warmup.sql",
-    "coolDown": "tests/cooldown.sql"
+    "warmUp": "",
+    "coolDown": "",
+    "preScript": "",
+    "postScript": ""
+  },
+  "sqlCmdOptions": {
+    "enableQuotedIdentifiers": true
+  }
+}
+```
+
+All config options are not mandatory. The bar minimum config just requires connection info, all other options use their default:
+
+```json
+{
+  "connection": {
+    "server": "localhost",
+    "trustedConnection": true,
+    "trustServerCertificate": true
   }
 }
 ```
