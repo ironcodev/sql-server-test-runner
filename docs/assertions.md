@@ -98,7 +98,10 @@ Use `*Ordinal` when you need case- or accent-sensitive comparison but do not car
 `Equals` and `NotEquals`, and the `Is*` assertions accept `sql_variant`, which can hold any SQL Server type but caps `nvarchar`/`varchar` values at 4000 characters and fail with a truncation error for large strings. If your value may be longer, use the `Max*` variant of the same assertion (`MaxEquals`, `IsMaxNull`, `IsMaxEmpty`, `IsMaxNumeric`, ...), which accepts `nvarchar(max)` directly. Most types (integers, decimals, dates, strings) convert to `nvarchar(max)` implicitly; types that do not (e.g. `varbinary`, `xml`, `sql_variant`) must be cast explicitly:
 
 ```sql
-exec Assert.MaxEquals cast(@a as nvarchar(max)), cast(@b as nvarchar(max));
+declare @a nvarchar(max) = cast(@first_value as nvarchar(max))
+declare @b nvarchar(max) = cast(@second_value as nvarchar(max))
+
+exec Assert.MaxEquals @a, @b;
 ```
 
 ### Control flow
@@ -224,11 +227,17 @@ go
 
 - `Equals`/`NotEquals` compare as strings; `1.0` (decimal) and `1.00` (decimal) may compare as different strings. For strict numeric equality, cast explicitly in the test:
   ```sql
-  exec Assert.Equals cast(@a as decimal(18,2)), cast(@b as decimal(18,2));
+  declare @a decimal(18, 2) = cast(@first_value as decimal(18,2))
+  declare @b decimal(18, 2) = cast(@second_value as decimal(18,2))
+  
+  exec Assert.Equals @a, @b;
   ```
 - Numeric comparisons cast to `float`. For `datetime` comparisons, cast explicitly:
   ```sql
-  exec Assert.IsGT cast(@a as float), cast(@b as float);
+  declare @a float = cast(@first_value as float)
+  declare @b float = cast(@second_value as float)
+  
+  exec Assert.IsGT @a, @b;
   ```
   (Date-specific assertions may be added in future versions.)
 
