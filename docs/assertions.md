@@ -1,30 +1,16 @@
 # Assertion Procedures
 
-> **Note:** `sstr` only ships **test assertions**. If you need general-purpose
-> helpers like `table_exists`, `column_exists`, `default_exists`, or `record_exists`,
-> install [DbMold](https://github.com/ironcodev/dbmold). DbMold provides them as
-> reusable T-SQL functions (`m.table_exists`, `m.column_exists`, ...) that you can
-> use in your own procedures and functions.
+All assertion procedures are defined in an `Assert` schema.
 
-Before running any test, `sstr` deploys a set of assertion stored procedures into the schema configured by `assertSchema` (default `Assert`). Use them inside your test procedures to express expectations.
+Before running any test, `sstr` deploys assertion stored procedures.
 
 If an assertion fails, it raises an error with severity 16. `sqlcmd -b` turns that into a non-zero exit code, and `sstr` marks the test as failed.
 
-## Customizing the schema
-
-Change `assertSchema` in the config:
-
-```json
-{
-  "assertSchema": "MyAssert"
-}
-```
-
-Then call assertions as `exec MyAssert.Equals @a, @b`.
-
-If the schema does not exist, `sstr` creates it. If you already have a schema with the same name, its procedures will be replaced by `sstr`'s deployment.
-
-Procedures in `assertSchema` are **excluded from test discovery**, so they are never run as tests.
+> **Note:** `sstr` only ships **test assertions**. If you need 
+> helpers like `table_exists`, `column_exists`, `default_exists`, or `record_exists`,
+> you can install [DbMold](https://github.com/ironcodev/dbmold), a suite of sp/udf helpers such as
+> (`m.table_exists`, `m.column_exists`, ...) for `SQL Server` databases that you can
+> use in your own procedures and functions.
 
 ## Available assertions
 
@@ -245,6 +231,24 @@ go
   exec Assert.IsGT cast(@a as float), cast(@b as float);
   ```
   (Date-specific assertions may be added in future versions.)
+
+## Customizing the schema
+
+Using `assertSchema` in `sstr.config.json` you can customize the schema of assertion procedures if you need.
+
+Change `assertSchema` in the config:
+
+```json
+{
+  "assertSchema": "MyAssert"
+}
+```
+
+Then, you can call assertions as `exec MyAssert.Equals @a, @b`.
+
+If the schema does not exist, `sstr` creates it. The assertion procedures are replaced by `sstr`'s deployment.
+
+> Procedures in `assertSchema` are **excluded from test discovery**, so they are never run as tests.
 
 ## Related projects
 
