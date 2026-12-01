@@ -32,6 +32,525 @@ function printBanner(version) {
   console.log('Run "sstr run" to execute tests, or "sstr --help" for usage.');
 }
 
+const COMMAND_HELP = {
+  run: `
+sstr run [options]
+
+Execute test files and print a report.
+
+Options:
+  -c, --config <path>           Base config file (default: sstr.config.json)
+  -e, --env <name>              Merge sstr.config.<name>.json
+  -d, --cwd <path>              Working directory
+  -tr, --test-regex <regex>     Override testRegex (which files are tests)
+  -F, --file <regex>            Run only files whose relative path matches
+  -f, --filter <regex>          Run only procedures whose schema.name matches
+  -rt, --report-type <type>     console | json | junit (default: console)
+  --color / --no-color          Force color on or off
+  -b, --bail                    Stop at the first failing test
+  -kd, --keep-db                Do not drop the test database
+  -nt, --no-transaction         Do not wrap each test in a transaction
+  -qt, --query-timeout <sec>    Override queryTimeout
+  -dr, --detailed-report        Print every sqlcmd command and raw output
+
+Examples:
+  sstr run
+  sstr run --env development
+  sstr run --file column_api --filter nullable
+  sstr run --report-type junit --no-color --bail > report.xml
+`,
+  init: `
+sstr init
+
+Create a starter sstr.config.json in the current directory. Fails if the file
+already exists.
+
+The generated config sets testSchema to "sstr" and does not set backupPath,
+so sstr asks SQL Server for its default backup path at run time.
+
+Example:
+  sstr init
+`,
+  list: `
+sstr list [active|skipped|all] [options]
+
+List discovered test files without connecting to the database.
+
+  active (default)   Files that are not skipped
+  skipped            Files skipped by tests/sstr.json
+  all                Every discovered file; skipped ones in yellow with a
+                     "(skipped)" marker
+
+Options:
+  -c, --config <path>           Base config file
+  -e, --env <name>              Merge sstr.config.<name>.json
+  -d, --cwd <path>              Working directory
+  -tr, --test-regex <regex>     Override testRegex
+  --color / --no-color          Force color on or off
+
+Examples:
+  sstr list
+  sstr list active
+  sstr list skipped
+  sstr list all
+  sstr list all --env development
+`,
+  config: `
+sstr config [full] [options]
+
+Print the merged config as JSON. May contain credentials — do not save or
+share it unredacted.
+
+  (no argument)   Config as loaded from sstr.config.json, the env file, and
+                  CLI overrides.
+  full            Effective config with built-in defaults filled in. Keys that
+                  came from your config print normally; keys filled in by
+                  defaults are dimmed on a TTY. In a non-TTY, prints plain JSON.
+
+Options:
+  -c, --config <path>           Base config file
+  -e, --env <name>              Merge sstr.config.<name>.json
+  -d, --cwd <path>              Working directory
+  --color / --no-color          Force color on or off (affects "full")
+
+Examples:
+  sstr config
+  sstr config full
+  sstr config full --env development > effective.json
+`,
+  connect: `
+sstr connect [options]
+
+Verify that the connection succeeds and print basic server info. Read-only:
+does not create, back up, restore, or drop anything.
+
+Options:
+  -c, --config <path>           Base config file
+  -e, --env <name>              Merge sstr.config.<name>.json
+  -d, --cwd <path>              Working directory
+  -qt, --query-timeout <sec>    Override queryTimeout
+  -dr, --detailed-report        Print every sqlcmd command and raw output
+  --color / --no-color          Force color on or off
+
+Exit codes:
+  0   Connection succeeded
+  1   Connection failed or config invalid
+
+Examples:
+  sstr connect
+  sstr connect --env development --detailed-report
+`,
+  clean: `
+sstr clean [options]
+
+Drop leftover sstr_* databases and remove sstr_*.bak files from backupPath.
+
+Targets:
+  - Restored copies matching {testDb}_sstr_* (left behind by a crashed or
+    interrupted run, or by --keep-db)
+  - sstr_testdb, only when testDb is not configured
+  - sstr_*.bak in backupPath (unless --keep-backups)
+
+It never drops testDb itself (that is your database), other databases, or
+files outside backupPath.
+
+Options:
+  --dry-run                     Show what would be removed, change nothing
+  --keep-backups                Drop databases, keep .bak files
+  -y, --yes                     Skip the confirmation prompt (required in a
+                                non-TTY)
+  -c, --config <path>           Base config file
+  -e, --env <name>              Merge sstr.config.<name>.json
+  -d, --cwd <path>              Working directory
+  -qt, --query-timeout <sec>    Override queryTimeout
+  -dr, --detailed-report        Print every sqlcmd command and raw output
+
+Examples:
+  sstr clean --dry-run
+  sstr clean --yes
+  sstr clean --yes --keep-backups
+`,
+  options: `
+Per-test options
+
+Two files control test behavior:
+
+1. tests/sstr.json        - file-level options
+2. tests/<name>.test.json - per-SP options (flat object)
+
+tests/sstr.json:
+
+  {
+    "files": {
+      "sum": { "skip": true, "logExecution": true },
+      "users.test": { "skip": true },
+      "procedures/phase1/sum": { "timeout": 60 }
+    }
+  }
+
+  Keys are matched against the basename (with or without .test) or the
+  path relative to tests/. More specific keys override less specific ones.
+
+tests/sum.test.json:
+
+  {
+    "test_sum_should_return_sum": { "timeout": 30 },
+    "test_sum_should_return_zero": { "skip": true }
+  }
+
+Available options:
+
+  transaction   boolean   Wrap the test in a transaction and roll it back
+                          (default: true). Set to false for tests that commit
+                          internally.
+
+  logExecution  boolean   Measure and report the execution time of this test
+                          (default: false).
+
+  skip          boolean   Skip this test; it is reported as skipped
+                          (default: false).
+
+  timeout       number    Query timeout in seconds for this test
+                          (default: null, which uses the global queryTimeout).
+
+  preScript     string    Path to a .sql file that runs before this test
+                          (relative to --cwd). Default: null.
+
+  postScript    string    Path to a .sql file that runs after this test
+                          (relative to --cwd). Default: null.
+
+  throws        boolean   If true, the test must fail with any error.
+                | number  If a number, the test must fail with that SQL Server
+                          error number (default: false).
+                          
+  sessionOptions  object    Session-level SET options applied before the
+                            test runs. Keys are snake_case (ansi_padding,
+                            xact_abort, ...); values are "ON"/"OFF" or
+                            true/false. Default: {} (no SET emitted).
+Priority (low to high):
+
+  1. sstr defaults
+  2. defaultTestOptions in sstr.config.json
+  3. files.<name> in tests/sstr.json
+  4. <procName> in tests/sum.test.json
+  5. CLI switches (e.g. --no-transaction)
+`,
+  skip: `
+sstr skip <all|target> [options]
+
+Add or update a "skip": true entry in tests/sstr.json.
+
+  all          Every discovered test file
+  target       A file name, basename (with or without .test), or relative
+               path. Resolved against discovered test files. If more than one
+               file matches, the command fails and lists the candidates.
+
+tests/sstr.json is created with { "files": {} } if it does not exist. Other
+options on the same entry (logExecution, preScript, postScript, ...) are
+preserved; only "skip" changes. The file is rewritten with 2-space
+indentation. Keys are written in the shortest form that matches only one file.
+
+Options:
+  -c, --config <path>           Base config file
+  -e, --env <name>              Merge sstr.config.<name>.json
+  -d, --cwd <path>              Working directory
+
+Examples:
+  sstr skip all
+  sstr skip column_api
+  sstr skip tests/functions/column_api.test.sql
+`,
+  unskip: `
+sstr unskip <all|target> [options]
+
+Set "skip": false for the given target in tests/sstr.json. Same resolution
+rules as "sstr skip".
+
+  all          Every discovered test file
+  target       A file name, basename, or relative path
+
+Options:
+  -c, --config <path>           Base config file
+  -e, --env <name>              Merge sstr.config.<name>.json
+  -d, --cwd <path>              Working directory
+
+Examples:
+  sstr unskip all
+  sstr unskip column_api
+`,
+  server: `
+sstr server <info|paths|db|features> [options]
+
+Read-only sub-commands about the SQL Server instance.
+
+  info       Server identity, version, edition, collation, and client-side
+             connection info.
+  paths      Default data, log, and backup paths. These are the values sstr
+             uses to resolve backupPath when it is empty.
+  db         List databases with state, recovery model, and size. Names
+             matching sstr_* or *_sstr_* are marked "(sstr)". --pattern <text>
+             filters by name substring.
+  features   Capability flags: clustered, HADR, full-text, PolyBase, in-memory
+             OLTP, tempdb metadata, CLR, FILESTREAM.
+
+Options (all sub-commands):
+  -c, --config <path>           Base config file
+  -e, --env <name>              Merge sstr.config.<name>.json
+  -d, --cwd <path>              Working directory
+  -qt, --query-timeout <sec>    Override queryTimeout
+  -dr, --detailed-report        Print every sqlcmd command and raw output
+  --color / --no-color          Force color on or off
+  -rt, --report-type <type>     console only (server sub-commands print text)
+
+Examples:
+  sstr server info
+  sstr server paths
+  sstr server db --pattern sstr
+  sstr server features
+`,
+  "server info": `
+sstr server info [options]
+
+Print server identity and client-side connection info. Read-only.
+
+Fields:
+  server, host (config), machine, instance, version (product level),
+  edition, engine edition, collation, LCID (charset, sort order),
+  auth (config), test database
+
+Options:
+  -c, --config <path>, -e, --env, -d, --cwd
+  -qt, --query-timeout <sec>, -dr, --detailed-report
+
+Example:
+  sstr server info --env ci --detailed-report
+`,
+  "server paths": `
+sstr server paths [options]
+
+Print the server's default data, log, and backup paths. Read-only.
+
+These are the values sstr uses to resolve backupPath when it is empty:
+InstanceDefaultDataPath, InstanceDefaultLogPath, InstanceDefaultBackupPath.
+A property that is not configured prints "(not configured)".
+
+Options:
+  -c, --config <path>, -e, --env, -d, --cwd
+  -qt, --query-timeout <sec>, -dr, --detailed-report
+
+Example:
+  sstr server paths --env ci
+`,
+  "server db": `
+sstr server db [options]
+
+List databases on the server with state, recovery model, and size. Read-only.
+Names matching sstr_* or *_sstr_* are marked "(sstr)".
+
+Options:
+  --pattern <text>              Filter by name substring (LIKE '%text%')
+  -c, --config <path>, -e, --env, -d, --cwd
+  -qt, --query-timeout <sec>, -dr, --detailed-report
+
+Examples:
+  sstr server db
+  sstr server db --pattern sstr
+`,
+  "server features": `
+sstr server features [options]
+
+Print capability flags that affect how tests run and what they can assert.
+Read-only.
+
+Fields:
+  clustered, hadr enabled, full-text, polybase, in-memory OLTP,
+  tempdb metadata MO, CLR enabled, integrated-only,
+  FILESTREAM (test), FILESTREAM (master)
+
+A flag the server does not report (for example IsXTPSupported on SQL Server
+2014) prints "(unknown)".
+
+Options:
+  -c, --config <path>, -e, --env, -d, --cwd
+  -qt, --query-timeout <sec>, -dr, --detailed-report
+
+Example:
+  sstr server features --env ci
+`,
+  sessions: `
+sstr sessions <list|drop> [options]
+
+  list                List active sessions. By default, service logins
+                      (NT SERVICE\\..., NT AUTHORITY\\...) and sessions whose
+                      current database is master are hidden.
+  drop <db>           Drop active sessions on <db> so it can be dropped or
+                      altered. Runs ALTER DATABASE ... SET SINGLE_USER WITH
+                      ROLLBACK IMMEDIATE, then restores MULTI_USER. The
+                      database itself is not dropped.
+
+Options (list):
+  --db <name>                   Show only sessions on this database
+  --all                         Show every session (disables default filters)
+  -c, --config <path>, -e, --env, -d, --cwd
+  -qt, --query-timeout <sec>, -dr, --detailed-report
+  --color / --no-color
+
+Options (drop):
+  -y, --yes                     Skip the confirmation prompt (required in a
+                                non-TTY)
+  --force                       Allow dropping sessions on a database whose
+                                name does not start with sstr_
+  -c, --config <path>, -e, --env, -d, --cwd
+  -qt, --query-timeout <sec>, -dr, --detailed-report
+
+Safety:
+  Refuses system databases (master, model, msdb, tempdb).
+  Refuses names not starting with sstr_ unless --force is given.
+
+Examples:
+  sstr sessions list
+  sstr sessions list --db sstr_testdb
+  sstr sessions list --all
+  sstr sessions drop sstr_testdb --yes
+`,
+  "sessions list": `
+sstr sessions list [options]
+
+List active sessions. Read-only.
+
+Options:
+  --db <name>                   Show only sessions on this database
+  --all                         Show every session (disables default filters)
+  -c, --config <path>, -e, --env, -d, --cwd
+  -qt, --query-timeout <sec>, -dr, --detailed-report
+  --color / --no-color
+
+By default, service logins (NT SERVICE\\..., NT AUTHORITY\\...) and sessions
+whose current database is master are hidden.
+
+Examples:
+  sstr sessions list
+  sstr sessions list --db sstr_testdb
+  sstr sessions list --all
+`,
+  "sessions drop": `
+sstr sessions drop <db> [options]
+
+Drop active sessions on <db> so it can be dropped or altered. The database is
+not dropped. Runs ALTER DATABASE ... SET SINGLE_USER WITH ROLLBACK IMMEDIATE,
+then restores MULTI_USER.
+
+Options:
+  -y, --yes                     Skip the confirmation prompt (required in a
+                                non-TTY)
+  --force                       Allow dropping sessions on a database whose
+                                name does not start with sstr_
+  -c, --config <path>, -e, --env, -d, --cwd
+  -qt, --query-timeout <sec>, -dr, --detailed-report
+
+Refuses system databases (master, model, msdb, tempdb).
+
+Examples:
+  sstr sessions drop sstr_testdb
+  sstr sessions drop sstr_testdb --yes
+`,
+  help: `
+sstr help [command|all]
+
+  (no argument)   Short menu of all commands
+  <command>       Help for one command, e.g. "sstr help run"
+  <command> <sub> Help for a sub-command, e.g. "sstr help server db"
+  all             Full help page with all options and examples
+
+Examples:
+  sstr help
+  sstr help run
+  sstr help server db
+  sstr help all
+`,
+};
+
+const HELP_OPTIONS = `General options:
+  -v, --version                 Print the program version and exit.
+  -?, -h, --help                Show this help and exit.
+                                On Windows cmd.exe, "?" is a wildcard; use -h
+                                or escape it as "sstr ^?".
+
+Config and directory (all commands except init):
+  -c, --config <path>           Use <path> as the base config file instead of
+                                sstr.config.json. Relative paths are resolved
+                                against --cwd.
+  -e, --env <name>              Merge sstr.config.<name>.json on top of the base
+                                config. The env file is looked up next to the
+                                base config.
+  -d, --cwd <path>              Working directory (default: current directory).
+
+Test selection (run, list):
+  -tr, --test-regex <regex>     Override "testRegex" from the config.
+  -F, --file <regex>            Run only test files whose relative path matches
+                                the regex. Case-insensitive. Composes with
+                                --filter and --test-regex.
+  -f, --filter <regex>          Run only test procedures whose fully qualified
+                                name (schema.procedure) matches the regex.
+                                Case-insensitive. Composes with --file.
+
+Output (run, connect):
+  --color / --no-color          Force colored output on or off.
+  -rt, --report-type <type>     console | json | junit (default: console).
+                                For "connect", only console is supported;
+                                json/junit are rejected.
+
+Execution control (run, connect, clean):
+  -qt, --query-timeout <sec>    Override "queryTimeout" from the config.
+  -dr, --detailed-report        Print every sqlcmd command and its raw output.
+
+Execution control (run only):
+  -b, --bail                    Stop at the first failing test.
+  -kd, --keep-db                Do not drop the test database at the end.
+  -nt, --no-transaction         Do not wrap each test procedure in a
+                                transaction. Overrides the per-test "transaction"
+                                option for every test.
+
+Clean options (clean only):
+  --dry-run                     Show what would be removed, change nothing.
+  --keep-backups                Only drop databases; do not delete .bak files.
+  -y, --yes                     Skip confirmation prompts.
+
+Environment:
+  SSTR_SQLCMD_PATH              Path to the sqlcmd executable. If not set,
+                                sstr uses "sqlcmd.exe" on Windows and
+                                "sqlcmd" elsewhere, resolved via PATH.
+                                Can also be set in ".env.sstr" (keys starting with
+                                "SSTR_" are loaded automatically).`;
+
+function buildMenu(version) {
+  return `
+${getName(version)}
+
+Usage:
+  sstr <command> [options]
+  sstr help <command>                    Help for a specific command
+  sstr help all                          Full help with options and examples
+
+Commands:
+  run                                    Execute test files and print a report.
+  init                                   Create a starter sstr.config.json.
+  list [active | skipped | all]          List discovered test files.
+  config [full]                          Print the merged or effective config.
+  connect                                Verify the connection and print server info.
+  clean                                  Drop leftover test databases and .bak files.
+  options                                Print a sample per-test options JSON file.
+  skip <all|target>                      Add or update a "skip" entry in tests/sstr.json.
+  unskip <all | target>                  Set "skip": false in tests/sstr.json.
+  server <info | paths | db | features>  Read-only server information.
+  sessions <list | drop>                 List active sessions, or drop sessions on a db.
+  help [command | all | options]         This menu, a command's help, or the full help.
+
+Run "sstr help <command>" for details, "sstr help all" for the full page
+or "sstr help options" to see full list of all CLI switches.
+`.trim();
+}
+
 function buildHelp(version) {
   return `
 ${getName(version)}
@@ -91,63 +610,19 @@ Commands:
                                 exist.
   unskip <all|target>           Set "skip": false for all test files or for
                                 one file.
+  help [topic]                  Print general help, or help for a specific
+                                command. Examples: "sstr help run",
+                                "sstr help server db".
 
-General options:
-  -v, --version                 Print the program version and exit.
-  -?, -h, --help                Show this help and exit.
-                                On Windows cmd.exe, "?" is a wildcard; use -h
-                                or escape it as "sstr ^?".
-
-Config and directory (all commands except init):
-  -c, --config <path>           Use <path> as the base config file instead of
-                                sstr.config.json. Relative paths are resolved
-                                against --cwd.
-  -e, --env <name>              Merge sstr.config.<name>.json on top of the base
-                                config. The env file is looked up next to the
-                                base config.
-  -d, --cwd <path>              Working directory (default: current directory).
-
-Test selection (run, list):
-  -tr, --test-regex <regex>     Override "testRegex" from the config.
-  -F, --file <regex>            Run only test files whose relative path matches
-                                the regex. Case-insensitive. Composes with
-                                --filter and --test-regex.
-  -f, --filter <regex>          Run only test procedures whose fully qualified
-                                name (schema.procedure) matches the regex.
-                                Case-insensitive. Composes with --file.
-
-Output (run, connect):
-  --color / --no-color          Force colored output on or off.
-  -rt, --report-type <type>     console | json | junit (default: console).
-                                For "connect", only console is supported;
-                                json/junit are rejected.
-
-Execution control (run, connect, clean):
-  -qt, --query-timeout <sec>    Override "queryTimeout" from the config.
-  -dr, --detailed-report        Print every sqlcmd command and its raw output.
-
-Execution control (run only):
-  -b, --bail                    Stop at the first failing test.
-  -kd, --keep-db                Do not drop the test database at the end.
-  -nt, --no-transaction         Do not wrap each test procedure in a
-                                transaction. Overrides the per-test "transaction"
-                                option for every test.
-
-Clean options (clean only):
-  --dry-run                     Show what would be removed, change nothing.
-  --keep-backups                Only drop databases; do not delete .bak files.
-  -y, --yes                     Skip confirmation prompts.
-
-Environment:
-  SSTR_SQLCMD_PATH              Path to the sqlcmd executable. If not set,
-                                sstr uses "sqlcmd.exe" on Windows and
-                                "sqlcmd" elsewhere, resolved via PATH.
-                                Can also be set in ".env.sstr" (keys starting with
-                                "SSTR_" are loaded automatically).
+${HELP_OPTIONS}
 
 Examples:
   sstr
+  sstr help
+  sstr help run
   sstr help options
+  sstr help server db
+  sstr help sessions drop
   sstr run
   sstr run --env development
   sstr run --file "column_api"
@@ -287,80 +762,21 @@ export async function cmdOptions(opts) {
   process.stdout.write(SAMPLE_OPTIONS_JSON + "\n");
 }
 
-const OPTIONS_HELP = `
-Per-test options
-
-Two files control test behavior:
-
-1. tests/sstr.json        - file-level options
-2. tests/<name>.test.json - per-SP options (flat object)
-
-tests/sstr.json:
-
-  {
-    "files": {
-      "sum": { "skip": true, "logExecution": true },
-      "users.test": { "skip": true },
-      "procedures/phase1/sum": { "timeout": 60 }
-    }
-  }
-
-  Keys are matched against the basename (with or without .test) or the
-  path relative to tests/. More specific keys override less specific ones.
-
-tests/sum.test.json:
-
-  {
-    "test_sum_should_return_sum": { "timeout": 30 },
-    "test_sum_should_return_zero": { "skip": true }
-  }
-
-Available options:
-
-  transaction   boolean   Wrap the test in a transaction and roll it back
-                          (default: true). Set to false for tests that commit
-                          internally.
-
-  logExecution  boolean   Measure and report the execution time of this test
-                          (default: false).
-
-  skip          boolean   Skip this test; it is reported as skipped
-                          (default: false).
-
-  timeout       number    Query timeout in seconds for this test
-                          (default: null, which uses the global queryTimeout).
-
-  preScript     string    Path to a .sql file that runs before this test
-                          (relative to --cwd). Default: null.
-
-  postScript    string    Path to a .sql file that runs after this test
-                          (relative to --cwd). Default: null.
-
-  throws        boolean   If true, the test must fail with any error.
-                | number  If a number, the test must fail with that SQL Server
-                          error number (default: false).
-                          
-  sessionOptions  object    Session-level SET options applied before the
-                            test runs. Keys are snake_case (ansi_padding,
-                            xact_abort, ...); values are "ON"/"OFF" or
-                            true/false. Default: {} (no SET emitted).
-Priority (low to high):
-
-  1. sstr defaults
-  2. defaultTestOptions in sstr.config.json
-  3. files.<name> in tests/sstr.json
-  4. <procName> in tests/sum.test.json
-  5. CLI switches (e.g. --no-transaction)
-  
-See also:
-  sstr options           Print a sample JSON file (for redirect)
-  sstr help              Print the general help
-`;
-
 const GENERAL_HELP_TOPICS = `
 Available help topics:
 
-  options     Per-test options (JSON file next to each test file)
+  run      Execute test files and print a report.
+  init     Create a starter sstr.config.json.
+  list     List discovered test files.
+  config   Print the merged config as JSON.
+  connect  Verify the connection and print server info.
+  clean    Drop leftover test databases and .bak files.
+  options  Print a sample per-test (SP) options JSON file.
+  skip     Add or update a skip entry in tests/sstr.json.
+  unskip   Set skip to false in tests/sstr.json.
+  server   Read-only server info, paths, databases, and features.
+  sessions List or drop active sessions.
+  help     Print help for a command
 
 Usage:
   sstr help              General help
@@ -368,14 +784,30 @@ Usage:
 `;
 
 export async function cmdHelp(opts) {
-  const topic = opts.helpTopic || null;
+  const version = await readPackageVersion();
+  const topic = opts.helpTopic;
+  const sub = opts.helpSub;
 
-  if (topic === "options") {
-    process.stdout.write(OPTIONS_HELP);
+  if (!topic) {
+    console.log(buildMenu(version));
     return;
   }
-  if (topic == null) {
-    console.log(buildHelp(await readPackageVersion()));
+
+  if (topic === "all" && !sub) {
+    console.log(buildHelp(version));
+    return;
+  }
+
+  if (topic === "options" && !sub) {
+    console.log(HELP_OPTIONS);
+    return;
+  }
+
+  const key = sub ? `${topic} ${sub}` : topic;
+  const text = COMMAND_HELP[key];
+
+  if (text) {
+    console.log(text);
     return;
   }
 
@@ -1343,6 +1775,7 @@ function parseCliArgs(argv) {
     filter: null,
     file: null,
     skipTarget: null,
+    helpSub: null,
   };
 
   const args = [...argv];
@@ -1356,9 +1789,13 @@ function parseCliArgs(argv) {
       opts.configFull = true;
       args.shift();
     }
-    // "help" takes an optional topic argument.
-    if (opts.command === "help" && args[0] && !args[0].startsWith("-")) {
-      opts.helpTopic = args.shift();
+    if (opts.command === "help") {
+      if (args[0] && !args[0].startsWith("-")) {
+        opts.helpTopic = args.shift();
+      }
+      if (args[0] && !args[0].startsWith("-")) {
+        opts.helpSub = args.shift();
+      }
     }
     if (opts.command === "list" && args[0] && !args[0].startsWith("-")) {
       const sub = args[0];

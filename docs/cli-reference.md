@@ -6,6 +6,9 @@ The binary is `sstr`. It can be used as a global command (`npm install -g sql-se
 sstr [command] [options]
 ```
 
+Every command has an in-terminal help page: `sstr help <command>`, for
+example `sstr help run` or `sstr help server db`.
+
 ## Synopsis
 
 ```text
@@ -390,13 +393,20 @@ For file-level options, create `tests/sstr.json` manually:
 See [Writing Tests](https://github.com/ironcodev/sql-server-test-runner/blob/main/docs/writing-tests.md) for the full reference,
 or run `sstr help options`.
 
-### `sstr help options`
-Prints help. With no topic, prints the general help. With a topic, prints
-that topic's reference.
+### `sstr help [command|all]`
+
+Prints help.
+
+- With no argument: a short menu of all commands.
+- With a command name: that command's help. Sub-commands are supported
+  (`sstr help server db`, `sstr help sessions drop`).
+- With `all`: the full help page, identical to `sstr --help`.
 
 ```bash
 sstr help
-sstr help options
+sstr help run
+sstr help server db
+sstr help all
 ```
 
 ## General options
