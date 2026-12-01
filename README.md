@@ -51,42 +51,9 @@ npm install --save-dev sql-server-test-runner
 sstr init
 ```
 
-output:
-```json
-{
-  "connection": {
-    "server": "localhost",
-    "username": "",
-    "password": "",
-    "trustedConnection": true,
-    "encrypt": false,
-    "trustServerCertificate": true
-  },
-  "loginTimeout": 15,
-  "queryTimeout": 180,
-  "testDb": "sstr_testdb",
-  "backupPath": "",
-  "cleanupBackup": false,
-  "testRegex": "^tests/.*\\.(test|spec)\\.sql$",
-  "testMatch": "^test_",
-  "testSchema": "sstr",
-  "testSchemaMatch": null,
-  "testSchemaExclude": null,
-  "assertSchema": "Assert",
-  "defaultTestOptions": {},
-  "scripts": {
-    "warmUp": "",
-    "coolDown": "",
-    "preScript": "",
-    "postScript": ""
-  },
-  "sqlCmdOptions": {
-    "enableQuotedIdentifiers": true
-  }
-}
-```
+It generates a `sstr.config.json` at current directory.
 
-All config options are not mandatory. The bar minimum config just requires connection info, all other options use their default:
+The bar minimum config just requires connection info, other options use their default:
 
 ```json
 {
@@ -97,6 +64,8 @@ All config options are not mandatory. The bar minimum config just requires conne
   }
 }
 ```
+
+You can see a sample full config [here](https://github.com/ironcodev/sql-server-test-runner/blob/main/sstr.config.sample.json).
 
 2. Create `tests/sum.test.sql`:
 
