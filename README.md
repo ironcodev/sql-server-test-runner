@@ -1,4 +1,7 @@
 # sql-server-test-runner
+[![npm version](https://img.shields.io/npm/v/sql-server-test-runner.svg)](https://www.npmjs.com/package/sql-server-test-runner)
+[![License](https://img.shields.io/github/license/ironcodev/sql-server-test-runner)](LICENSE)
+[![Node.js Version](https://img.shields.io/node/v/sql-server-test-runner)](https://nodejs.org/)
 
 A lightweight SQL script test runner powered by `sqlcmd`.
 
@@ -25,6 +28,8 @@ In Short:
 
 
 ## Installation
+
+📦 **Install from npm:** [`sql-server-test-runner`](https://www.npmjs.com/package/sql-server-test-runner)
 
 ```bash
 npm install -g sql-server-test-runner
@@ -54,20 +59,9 @@ output:
     "trustedConnection": true,
     "trustServerCertificate": true
   },
-  "loginTimeout": 15,
-  "queryTimeout": 180,
-  "backupPath": "C:\\sstr-backups",
-  "cleanupBackup": true,
-  "testRegex": "(tests/.*|(\\.|/)(test|spec))\\.sql$",
-  "testMatch": "^test_",
-  "testSchema": "sstr",
-  "assertSchema": "Assert",
   "scripts": {
     "warmUp": "tests/warmup.sql",
     "coolDown": "tests/cooldown.sql"
-  },
-  "sqlCmdOptions": {
-    "enableQuotedIdentifiers": true
   }
 }
 ```
